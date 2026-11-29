@@ -17,6 +17,7 @@ Region-agnostic **Bring-Your-Own-Firmware (BYOF)** **YAAP 17 (Android 17, `seven
 
 - `manifest/houji.xml` — `.repo/local_manifests/houji.xml` pinning YAAP 17, Xiaomi device/vendor/hardware/UAPI, QTI telephony (`LA.QSSI.16.0`), `vendor/microg`, and `Vanadium`.
 - `patches/` & `apply-patches.sh` — Clean `git format-patch` series across the 8 adapted Android 17 repositories on branch `yaap-17`.
+- `docs/GKI_LTS_USERSPACE_GUIDE.md` — SELinux (`netlink_xperm`, `system:firmware_load`, `/odm/firmware`), `init`/`ueventd`, seccomp, and AVB descriptor-chain checklist for future GKI LTS upgrades.
 - `Containerfile` & `.containerignore` — Rootless Podman Ubuntu 24.04 AOSP build environment.
 - `verify-preflight.py`, `verify-release.py`, `build-copy-partitions.py`, `package-release.py`, `flash.sh` — Preflight checker, target-files/OTA auditor, signed A/B firmware-alignment zip builder (`copy-partitions-houji.zip`), `dist/` publisher, and interactive rootless installer.
 
