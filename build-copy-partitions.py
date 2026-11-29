@@ -214,10 +214,11 @@ def build_and_sign(args: argparse.Namespace) -> None:
 
 def main() -> None:
     repo = Path(__file__).resolve().parent
+    default_java = Path(shutil.which("java") or (repo / "yaap/prebuilts/jdk/jdk21/linux-x86/bin/java"))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--keys-dir", type=Path, default=repo.parent / "keys")
     parser.add_argument("--host-out", type=Path, default=repo / "yaap/out/host/linux-x86")
-    parser.add_argument("--java", type=Path, default=repo / "yaap/prebuilts/jdk/jdk21/linux-x86/bin/java")
+    parser.add_argument("--java", type=Path, default=default_java)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     build_and_sign(args)

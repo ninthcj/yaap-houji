@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish the verified houji release from audited build outputs and SDK tools."""
+"""Publish the verified houji release from audited build outputs."""
 
 import argparse
 import hashlib
@@ -60,8 +60,6 @@ STAGED_GKI_CHECKS = (
     "gki_drm_clone_compat",
 )
 BOOTSTRAP = ("boot", "init_boot", "vendor_boot", "dtbo", "vbmeta", "vbmeta_system", "recovery", "super_empty")
-SDK_FILES = ("adb", "fastboot", "NOTICE.txt", "source.properties")
-SDK_ARCHIVE_SHA256 = "214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1"
 COPY_PARTITIONS_NAME = "copy-partitions-houji.zip"
 BINARY_BLOB_SUFFIXES = (".img", ".bin", ".elf", ".mbn")
 
@@ -120,8 +118,6 @@ def publish(args):
     if (not re.fullmatch(r"YAAP-17-[a-zA-Z0-9._-]*houji[a-zA-Z0-9._-]*\.zip", ota["file"])
             or images.keys() != set(BOOTSTRAP)):
         raise ValueError("Audit is missing the houji OTA and exact first-flash image set")
-    if sha256(args.platform_tools) != SDK_ARCHIVE_SHA256:
-        raise ValueError("Unexpected Android platform-tools archive SHA-256")
     verify_copy_partitions_zip(args.copy_partitions)
     if args.dist.exists() or args.dist.is_symlink():
         raise ValueError(f"Destination already exists: {args.dist}")
@@ -129,7 +125,6 @@ def publish(args):
     staging = Path(tempfile.mkdtemp(prefix=".dist-", dir=args.dist.parent))
     try:
         (staging / "images").mkdir()
-        (staging / "platform-tools").mkdir()
         copy_audited(args.product_out / ota["file"], staging / ota["file"], ota)
         cp_dest = staging / COPY_PARTITIONS_NAME
         shutil.copyfile(args.copy_partitions, cp_dest)
@@ -137,12 +132,6 @@ def publish(args):
         for name in BOOTSTRAP:
             file = f"{name}.img"
             copy_audited(args.images_dir / file, staging / "images" / file, images[name])
-        with zipfile.ZipFile(args.platform_tools) as sdk:
-            for name in SDK_FILES:
-                path = staging / "platform-tools" / name
-                with sdk.open(f"platform-tools/{name}") as source, path.open("xb") as dest:
-                    shutil.copyfileobj(source, dest)
-                path.chmod(0o755 if name in ("adb", "fastboot") else 0o644)
         script = staging / "flash.sh"
         shutil.copyfile(args.flash_script, script)
         script.chmod(0o755)
@@ -159,7 +148,7 @@ def publish(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for argument in ("product-out", "images-dir", "verification", "platform-tools", "flash-script", "copy-partitions", "dist"):
+    for argument in ("product-out", "images-dir", "verification", "flash-script", "copy-partitions", "dist"):
         parser.add_argument(f"--{argument}", type=Path, required=True)
     args = parser.parse_args()
     try:

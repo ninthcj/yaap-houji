@@ -25,8 +25,8 @@ unset ANDROID_SERIAL ANDROID_ADB_SERVER_ADDRESS
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 readonly ROOT
-readonly ADB="$ROOT/platform-tools/adb"
-readonly FASTBOOT="$ROOT/platform-tools/fastboot"
+readonly ADB="${ADB:-adb}"
+readonly FASTBOOT="${FASTBOOT:-fastboot}"
 readonly IMG_DIR="$ROOT/images"
 readonly SUMS="$ROOT/SHA256SUMS"
 readonly VERIFICATION="$ROOT/BUILD_VERIFICATION.json"
@@ -108,10 +108,10 @@ Requirements
   * The vendor firmware is yours (BYOF). HyperOS OS3 is expected; a vendor build that
     is not OS3 only produces a warning over ADB. Region is never inferred.
   * An interactive terminal: every write needs a typed confirmation.
-  * Bundle layout: platform-tools/{adb,fastboot}, images/ holding the 7 boot-chain
-    images plus super_empty.img, copy-partitions-houji.zip, exactly one YAAP-17-*houji*.zip
-    whose OTA pre-device is exactly houji,houjiin, and SHA256SUMS covering them all. Only
-    the bundled adb/fastboot are used.
+  * Bundle layout: images/ holding the 7 boot-chain images plus super_empty.img,
+    copy-partitions-houji.zip, exactly one YAAP-17-*houji*.zip whose OTA pre-device is
+    exactly houji,houjiin, and SHA256SUMS covering them all. System adb/fastboot in PATH
+    are used.
 
 Procedure
   1. ./flash.sh flash
@@ -123,7 +123,7 @@ Procedure
        wipe-super with images/super_empty.img so HyperOS mi_ext/COW entries do not block
        recovery sideload. Firmware and userdata are not touched. The device is never
        rebooted except by your typed confirmation.
-  2. ./platform-tools/fastboot reboot recovery    (also offered by the script)
+  2. fastboot reboot recovery    (also offered by the script)
   3. In recovery, by hand:  Factory reset -> Format data / factory reset.
        Back up your data first. This is required for a clean install.
        The script never formats anything.
@@ -330,15 +330,11 @@ verify_copy_partitions() {
 verify_bundle() {
     step "Bundle"
     local t f
-    for t in sha256sum od awk sed grep tr sort paste stat timeout mktemp tee date head basename; do need_tool "$t"; done
+    for t in "$ADB" "$FASTBOOT" sha256sum od awk sed grep tr sort paste stat timeout mktemp tee date head basename; do need_tool "$t"; done
     [[ -f $SUMS ]] || die "SHA256SUMS is missing."
     [[ -f $VERIFICATION && ! -L $VERIFICATION ]] || die "BUILD_VERIFICATION.json is missing."
     for f in flash.sh BUILD_VERIFICATION.json "$COPY_PARTITIONS_REL"; do
         sums_has "$f" || die "SHA256SUMS has no entry for $f"
-    done
-    for f in "$ADB" "$FASTBOOT"; do
-        [[ -f $f && -x $f && ! -L $f ]] || die "Bundled $(basename -- "$f") is missing or not executable: $f"
-        sums_has "platform-tools/$(basename -- "$f")" || die "SHA256SUMS has no entry for platform-tools/$(basename -- "$f")"
     done
     info "Checking every file listed in SHA256SUMS (reads the whole OTA zip)..."
     (cd -- "$ROOT" && sha256sum --check --strict --quiet SHA256SUMS) ||

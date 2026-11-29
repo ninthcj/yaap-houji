@@ -18,20 +18,16 @@ Region-agnostic **Bring-Your-Own-Firmware (BYOF)** **YAAP 17 (Android 17, `seven
 - `manifest/houji.xml` — `.repo/local_manifests/houji.xml` pinning YAAP 17, Xiaomi device/vendor/hardware/UAPI, QTI telephony (`LA.QSSI.16.0`), `vendor/microg`, and `Vanadium`.
 - `patches/` & `apply-patches.sh` — Clean `git format-patch` series across the 8 adapted Android 17 repositories on branch `yaap-17`.
 - `docs/GKI_LTS_USERSPACE_GUIDE.md` — SELinux (`netlink_xperm`, `system:firmware_load`, `/odm/firmware`), `init`/`ueventd`, seccomp, and AVB descriptor-chain checklist for future GKI LTS upgrades.
-- `Containerfile` & `.containerignore` — Rootless Podman Ubuntu 24.04 AOSP build environment.
 - `verify-preflight.py`, `verify-release.py`, `build-copy-partitions.py`, `package-release.py`, `flash.sh` — Preflight checker, target-files/OTA auditor, signed A/B firmware-alignment zip builder (`copy-partitions-houji.zip`), `dist/` publisher, and interactive rootless installer.
 
-## Reproducing the Build
+## Reproducing the Build (Native Rolling Arch Linux Host)
 
-### 1. Prepare workspace, SDK archive & offline signing keys
+### 1. Prepare workspace & offline signing keys
 
-Place offline AVB / Android release keys in `../keys/` (shared across ROM & kernel repos, never committed) and fetch Android SDK `platform-tools` (`r37.0.3`):
+Install rolling host dependencies via `pacman` (`base-devel git git-lfs repo android-tools android-udev clang llvm lld rust rust-src rust-bindgen jdk-openjdk python bc bison flex cpio lz4 zstd unzip zip xz rsync curl wget gnupg openssl jq ccache schedtool gperf inetutils patchelf pngcrush squashfs-tools mtools dosfstools e2fsprogs erofs-utils libelf elfutils pahole dtc kmod libxml2 libxslt fontconfig ttf-dejavu imagemagick libxcrypt-compat lib32-gcc-libs lib32-glibc lib32-ncurses lib32-readline lib32-zlib qemu-system-aarch64 aarch64-linux-gnu-gcc aarch64-linux-gnu-glibc`) and place offline AVB / Android release keys in `../keys/` (shared across ROM & kernel repos, never committed):
 
 ```bash
-podman build -t localhost/houji-aosp-builder:ubuntu24.04 -f Containerfile .
 mkdir -p ../keys yaap preflight .ccache
-curl -fL https://dl.google.com/android/repository/platform-tools_r37.0.3-linux.zip \
-  -o preflight/platform-tools_r37.0.3-linux.zip
 # Generate AOSP releasekey, platform, shared, media, networkstack,
 # nfc, bluetooth, sdk_sandbox, avb.pem, and APEX key pairs inside ../keys/
 ```
@@ -39,68 +35,58 @@ curl -fL https://dl.google.com/android/repository/platform-tools_r37.0.3-linux.z
 ### 2. Sync YAAP 17, preflight-check inputs & apply adaptation patches
 
 ```bash
-podman run --rm -it --userns=keep-id \
-  -v "$(pwd)":/workspace \
-  -v "$(pwd)/../keys":/workspace/keys:ro \
-  localhost/houji-aosp-builder:ubuntu24.04 bash
-
-cd /workspace/yaap
+cd yaap
 repo init -u https://github.com/yaap/manifest.git -b seventeen --git-lfs
 mkdir -p .repo/local_manifests
-cp /workspace/manifest/houji.xml .repo/local_manifests/houji.xml
+cp ../manifest/houji.xml .repo/local_manifests/houji.xml
 repo sync -c --no-tags --force-sync -j"$(nproc)"
 repo forall -c 'git lfs pull' || true
 
-python3 /workspace/verify-preflight.py /workspace/yaap > /workspace/preflight/SYNCED_SOURCE_VERIFICATION.json
-/workspace/apply-patches.sh
-exit
+python3 ../verify-preflight.py . > ../preflight/SYNCED_SOURCE_VERIFICATION.json
+../apply-patches.sh
 ```
 
 ### 3. Build, audit & package YAAP 17
 
-After `repo sync` has populated `yaap/vendor/yaap/signing/keys`, mount `../keys` read-only onto `/workspace/yaap/vendor/yaap/signing/keys` so Soong signs images without dirtying `vendor/yaap` (optionally stage a prebuilt pure-GKI kernel bundle from `SM8650-houji` into `yaap/kernel/prebuilts/houji-gki` beforehand, or build directly against the retained stock `vendor/xiaomi/houji/kernel/stock` fallback and flash the companion `6.18` kernel post-OTA):
+Symlink `../../keys/*` into `yaap/vendor/yaap/signing/keys/` (gitignored by `vendor/yaap/.gitignore` while preserving `BUILD`) so Soong signs images cleanly without dirtying `vendor/yaap`:
 
 ```bash
-podman run --rm -it --userns=keep-id \
-  -v "$(pwd)":/workspace \
-  -v "$(pwd)/../keys":/workspace/keys:ro \
-  -v "$(pwd)/../keys":/workspace/yaap/vendor/yaap/signing/keys:ro \
-  localhost/houji-aosp-builder:ubuntu24.04 bash
+REPO_ROOT="$(pwd)"
+ln -sfn "$REPO_ROOT/../keys/"* "$REPO_ROOT/yaap/vendor/yaap/signing/keys/"
 
-cd /workspace/yaap
-export USE_CCACHE=1 CC_WRAPPER=/usr/bin/ccache CCACHE_DIR=/workspace/.ccache
+cd "$REPO_ROOT/yaap"
+export USE_CCACHE=1 CC_WRAPPER=/usr/bin/ccache CCACHE_DIR="$REPO_ROOT/.ccache"
 source build/envsetup.sh
 lunch yaap_houji-cp2a-user
 m -j"$(nproc)" yaap otatools-package module-info sepolicy-analyze
 
-OTA_ZIP=$(ls -1t /workspace/yaap/out/target/product/houji/YAAP-17-HOMEMADE-houji-*.zip | head -n 1)
-repo manifest -r > /workspace/preflight/FINAL_BUILD_MANIFEST.xml
-python3 /workspace/verify-release.py \
-  --rom-dir /workspace/yaap \
-  --product-out /workspace/yaap/out/target/product/houji \
-  --host-bin /workspace/yaap/out/host/linux-x86/bin \
-  --source-json /workspace/preflight/SYNCED_SOURCE_VERIFICATION.json \
-  --manifest-file /workspace/preflight/FINAL_BUILD_MANIFEST.xml \
+OTA_ZIP=$(ls -1t "$REPO_ROOT/yaap/out/target/product/houji/YAAP-17-HOMEMADE-houji-"*.zip | head -n 1)
+repo manifest -r > "$REPO_ROOT/preflight/FINAL_BUILD_MANIFEST.xml"
+python3 "$REPO_ROOT/verify-release.py" \
+  --rom-dir "$REPO_ROOT/yaap" \
+  --product-out "$REPO_ROOT/yaap/out/target/product/houji" \
+  --host-bin "$REPO_ROOT/yaap/out/host/linux-x86/bin" \
+  --source-json "$REPO_ROOT/preflight/SYNCED_SOURCE_VERIFICATION.json" \
+  --manifest-file "$REPO_ROOT/preflight/FINAL_BUILD_MANIFEST.xml" \
   --ota "$OTA_ZIP" \
-  --target-files /workspace/yaap/out/target/product/houji/obj/PACKAGING/target_files_intermediates/yaap_houji-target_files \
-  --ota-cert /workspace/keys/releasekey.x509.pem \
-  --avb-key /workspace/keys/avb.pem \
-  --keys-dir /workspace/keys \
+  --target-files "$REPO_ROOT/yaap/out/target/product/houji/obj/PACKAGING/target_files_intermediates/yaap_houji-target_files" \
+  --ota-cert "$REPO_ROOT/../keys/releasekey.x509.pem" \
+  --avb-key "$REPO_ROOT/../keys/avb.pem" \
+  --keys-dir "$REPO_ROOT/../keys" \
   --work-dir /tmp/verify-work \
-  --output /workspace/preflight/FINAL_VERIFICATION.json
-python3 /workspace/build-copy-partitions.py \
-  --keys-dir /workspace/keys \
-  --host-out /workspace/yaap/out/host/linux-x86 \
+  --output "$REPO_ROOT/preflight/FINAL_VERIFICATION.json"
+python3 "$REPO_ROOT/build-copy-partitions.py" \
+  --keys-dir "$REPO_ROOT/../keys" \
+  --host-out "$REPO_ROOT/yaap/out/host/linux-x86" \
   --output /tmp/copy-partitions-houji.zip
-rm -rf /workspace/dist
-python3 /workspace/package-release.py \
-  --product-out /workspace/yaap/out/target/product/houji \
+rm -rf "$REPO_ROOT/dist"
+python3 "$REPO_ROOT/package-release.py" \
+  --product-out "$REPO_ROOT/yaap/out/target/product/houji" \
   --images-dir /tmp/verify-work/payload \
-  --verification /workspace/preflight/FINAL_VERIFICATION.json \
-  --platform-tools /workspace/preflight/platform-tools_r37.0.3-linux.zip \
-  --flash-script /workspace/flash.sh \
+  --verification "$REPO_ROOT/preflight/FINAL_VERIFICATION.json" \
+  --flash-script "$REPO_ROOT/flash.sh" \
   --copy-partitions /tmp/copy-partitions-houji.zip \
-  --dist /workspace/dist
+  --dist "$REPO_ROOT/dist"
 ```
 
 ### 4. Flash YAAP 17 & pair with `6.18` (or `6.12` / `6.1`) kernel
@@ -109,7 +95,7 @@ python3 /workspace/package-release.py \
    - Phase 1 (bootloader `fastboot`): `./dist/flash.sh flash` — flashes the 7 bootstrap partitions (`boot`, `init_boot`, `vendor_boot`, `dtbo`, `vbmeta`, `vbmeta_system`, `recovery`) and runs `wipe-super`.
    - Reboot into Recovery, run **Factory reset -> Format data/factory reset**, then select **Apply update -> Apply from ADB**.
    - Phase 2 (Recovery ADB): `./dist/flash.sh sideload` — automatically sideloads the signed `copy-partitions-houji.zip` A/B firmware-alignment helper followed by `YAAP-17-*.zip`.
-   - *(For dirty upgrades on an existing YAAP 17 install, boot into Recovery -> **Apply from ADB** and run `./dist/platform-tools/adb sideload ./dist/YAAP-17-*.zip` directly.)*
+   - *(For dirty upgrades on an existing YAAP 17 install, boot into Recovery -> **Apply from ADB** and run `adb sideload ./dist/YAAP-17-*.zip` directly.)*
 2. **Pair with the companion `6.18.39` pure GKI 2.0 kernel** from [`ninthcj/SM8650-houji`](https://github.com/ninthcj/SM8650-houji) **after** the OTA zip has been installed onto the active slot (passing `--images-dir ../SM8650-houji/out-6.18/images` from a source build, or `--images-dir ../SM8650-houji/golden-6.18-working` if using a local prebuilt bundle):
    ```bash
    python3 ../SM8650-houji/flash-images-6.18.py --images-dir ../SM8650-houji/out-6.18/images
@@ -118,13 +104,13 @@ python3 /workspace/package-release.py \
    ```bash
    # In bootloader fastboot:
    for p in boot dtbo init_boot vendor_boot recovery vbmeta_system vbmeta; do
-     ./dist/platform-tools/fastboot --disable-super-optimization flash "$p" ../SM8650-houji/out-6.18/images/"$p".img
+     fastboot --disable-super-optimization flash "$p" ../SM8650-houji/out-6.18/images/"$p".img
    done
    # Enter userspace fastbootd for logical DLKM partitions:
-   ./dist/platform-tools/fastboot reboot fastboot
+   fastboot reboot fastboot
    for p in system_dlkm vendor_dlkm vbmeta_system vbmeta; do
-     ./dist/platform-tools/fastboot --disable-super-optimization flash "$p" ../SM8650-houji/out-6.18/images/"$p".img
+     fastboot --disable-super-optimization flash "$p" ../SM8650-houji/out-6.18/images/"$p".img
    done
-   ./dist/platform-tools/fastboot reboot
+   fastboot reboot
    ```
 - **Linux Host Tip (ASMedia ASM4242 USB4 controllers):** Prefer a native SoC USB-A/USB-C port if ADB disconnects mid-transfer during `adb sideload`.
