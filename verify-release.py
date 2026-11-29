@@ -808,6 +808,17 @@ def check_sepolicy(report, tools, tf):
     )
     missing_cil = [snippet for snippet in required_cil if snippet not in cil]
     report.add("xiaomi_fastcharge_sepolicy_labels_and_rules", not missing_cil, missing=missing_cil)
+    required_netlink_xperm_cil = (
+        "(allowx hal_tetheroffload self (nlmsg netlink_route_socket",
+        "(allowx vendor_nicmd self (nlmsg netlink_route_socket",
+        "(allowx vendor_nicmd self (nlmsg netlink_xfrm_socket",
+        "(allowx vendor_cnd self (nlmsg netlink_tcpdiag_socket",
+        "(allowx vendor_ims_service self (nlmsg netlink_route_socket",
+    )
+    missing_netlink_cil = [snippet for snippet in required_netlink_xperm_cil if snippet not in cil]
+    has_dontauditx = "dontauditx" in cil
+    report.add("qti_netlink_xperm_sepolicy_rules", not missing_netlink_cil and not has_dontauditx,
+               missing=missing_netlink_cil, has_dontauditx=has_dontauditx)
     vfc_path = tf.path(VENDOR_FILE_CONTEXTS_TF_PATH)
     vfc = vfc_path.read_text() if vfc_path.is_file() else ""
     sphal_ok = bool(re.search(r"^/\(odm\|vendor\)/lib64/libcamxexternalformatutils\\\.so\s+u:object_r:same_process_hal_file:s0$", vfc, re.M))

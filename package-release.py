@@ -43,6 +43,7 @@ REQUIRED_CHECKS = (
     "payload_recovery_contains_qti_boot_control_hal",
     "vendor_contains_qti_boot_control_hal",
     "xiaomi_fastcharge_sepolicy_labels_and_rules",
+    "qti_netlink_xperm_sepolicy_rules",
     "camera_sphal_odm_file_contexts",
     "atfwd_seccomp_allows_lseek",
     "readonly_partitions_use_erofs",
