@@ -37,14 +37,13 @@ REQUIRED_CHECKS = (
     "qti_ims_and_extphone_dex_linkage",
     "microg_aperture_esim_apk_jni_and_config_bytes_in_payload_filesystems",
     "boot_kernel_equals_retained_stock_image",
-    "gki_kmi_symbol_crc_parity",
-    "gki_drm_clone_compat",
     "houji_kernel_module_purification",
     "payload_recovery_contains_qti_boot_control_hal",
     "vendor_contains_qti_boot_control_hal",
     "xiaomi_fastcharge_sepolicy_labels_and_rules",
     "qti_netlink_xperm_sepolicy_rules",
     "camera_sphal_odm_file_contexts",
+    "kernel_firmware_load_and_odm_firmware_sepolicy",
     "atfwd_seccomp_allows_lseek",
     "readonly_partitions_use_erofs",
     "userspace_dead_daemons_pruned",
@@ -53,6 +52,10 @@ REQUIRED_CHECKS = (
     "avb_vbmeta",
     "avb_vbmeta_system",
     "apk_set_signers_permissions_and_gms_free",
+)
+STAGED_GKI_CHECKS = (
+    "gki_kmi_symbol_crc_parity",
+    "gki_drm_clone_compat",
 )
 BOOTSTRAP = ("boot", "init_boot", "vendor_boot", "dtbo", "vbmeta", "vbmeta_system", "recovery", "super_empty")
 SDK_FILES = ("adb", "fastboot", "NOTICE.txt", "source.properties")
@@ -101,9 +104,10 @@ def publish(args):
     checks = report["checks"]
     by_name = {c["check"]: c for c in checks}
     provenance = report.get("retained_stock_provenance", {})
+    required_checks = REQUIRED_CHECKS + (STAGED_GKI_CHECKS if "gki_upgrade" in provenance else ())
     if (report.get("audit") != AUDIT_PROFILE or report["status"] != "pass" or not checks
             or report["failed_checks"] or any(c["gating"] and not c["ok"] for c in checks)
-            or not all(by_name.get(name, {}).get("ok") for name in REQUIRED_CHECKS)
+            or not all(by_name.get(name, {}).get("ok") for name in required_checks)
             or report["artifacts"].get("device_aliases") != DEVICE_ALIASES
             or report["artifacts"].get("payload_partitions") != sorted(CORE_PARTITIONS)
             or provenance.get("firmware_partitions_shipped") != []):

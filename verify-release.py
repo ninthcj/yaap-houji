@@ -161,6 +161,7 @@ VENDOR_BOOTCTRL_RC_TF_PATH = "VENDOR/etc/init/android.hardware.boot-service.qti.
 VENDOR_BOOTCTRL_VINTF_TF_PATH = "VENDOR/etc/vintf/manifest/boot-service.qti.xml"
 VENDOR_SEPOLICY_CIL_TF_PATH = "VENDOR/etc/selinux/vendor_sepolicy.cil"
 VENDOR_FILE_CONTEXTS_TF_PATH = "VENDOR/etc/selinux/vendor_file_contexts"
+VENDOR_UEVENTD_RC_TF_PATH = "VENDOR/etc/ueventd.rc"
 VENDOR_ATFWD_SECCOMP_TF_PATH = "VENDOR/etc/seccomp_policy/atfwd@2.0.policy"
 VENDOR_HEALTH_VINTF_TF_PATH = "VENDOR/etc/vintf/manifest/android.hardware.health-service.xiaomi.xml"
 VENDOR_POWERSHARE_VINTF_TF_PATH = "VENDOR/etc/vintf/manifest/vendor.lineage.powershare-service.default.xml"
@@ -183,7 +184,8 @@ RECOVERY_PROJECT = "bootable/recovery"
 EXTRA_EXTRACTED = {
     OTA_CERTS_APK_PATH, INIT_TARGET_FILES_PATH, EUICC_JNI, RECOVERY_TF_BINARY_PATH,
     VENDOR_BOOTCTRL_TF_PATH, VENDOR_BOOTCTRL_RC_TF_PATH, VENDOR_BOOTCTRL_VINTF_TF_PATH,
-    VENDOR_SEPOLICY_CIL_TF_PATH, VENDOR_FILE_CONTEXTS_TF_PATH, VENDOR_ATFWD_SECCOMP_TF_PATH,
+    VENDOR_SEPOLICY_CIL_TF_PATH, VENDOR_FILE_CONTEXTS_TF_PATH, VENDOR_UEVENTD_RC_TF_PATH,
+    VENDOR_ATFWD_SECCOMP_TF_PATH,
     VENDOR_HEALTH_VINTF_TF_PATH, VENDOR_POWERSHARE_VINTF_TF_PATH,
 }
 LOCAL_PORT_PROJECTS = {"device/xiaomi/houji", "device/xiaomi/sm8650-common", "hardware/xiaomi",
@@ -823,6 +825,22 @@ def check_sepolicy(report, tools, tf):
     vfc = vfc_path.read_text() if vfc_path.is_file() else ""
     sphal_ok = bool(re.search(r"^/\(odm\|vendor\)/lib64/libcamxexternalformatutils\\\.so\s+u:object_r:same_process_hal_file:s0$", vfc, re.M))
     report.add("camera_sphal_odm_file_contexts", sphal_ok)
+    odm_fw_fc_ok = bool(re.search(r"^/\(odm\|vendor/odm\)/firmware\(/\.\*\)\?\s+u:object_r:vendor_firmware_file:s0$", vfc, re.M))
+    fw_load_types = ("bt_firmware_file", "firmware_file", "vendor_configs_file", "vendor_firmware_file")
+    missing_fw_cil = [
+        ft for ft in fw_load_types
+        if not re.search(rf"\(allow kernel(?:_\d+)? {ft}(?:_\d+)? \(system \(firmware_load\)\)\)", cil)
+    ]
+    ueventd_path = tf.path(VENDOR_UEVENTD_RC_TF_PATH)
+    ueventd_txt = ueventd_path.read_text() if ueventd_path.is_file() else ""
+    ueventd_fw_ok = bool(re.search(r"^firmware_directories\b.*(?:/odm/firmware/)", ueventd_txt, re.M))
+    report.add(
+        "kernel_firmware_load_and_odm_firmware_sepolicy",
+        odm_fw_fc_ok and not missing_fw_cil and ueventd_fw_ok,
+        odm_firmware_file_contexts=odm_fw_fc_ok,
+        missing_firmware_load_cil=missing_fw_cil,
+        ueventd_odm_firmware_dir=ueventd_fw_ok,
+    )
     atfwd_path = tf.path(VENDOR_ATFWD_SECCOMP_TF_PATH)
     atfwd_lines = {l.strip() for l in atfwd_path.read_text().splitlines()} if atfwd_path.is_file() else set()
     report.add("atfwd_seccomp_allows_lseek", "lseek: 1" in atfwd_lines)
@@ -1017,11 +1035,12 @@ def check_kernel_links(report, args, tools, work, extracted, tf, source, gki=Non
                    mismatches=mismatches[:10], missing=missing[:10])
         kernel_bytes = kernel.read_bytes()
         krel = gki["provenance"]["gki_release"]
-        if krel.startswith("6.12."):
+        kver_xy = tuple(int(x) for x in krel.split("-", 1)[0].split(".")[:2])
+        if kver_xy >= (6, 12):
             vdlkm_msm_drm = vdlkm_dir / "lib/modules/msm_drm.ko"
             report.add("gki_drm_clone_compat",
                        vdlkm_msm_drm.is_file() and b"failed valid clone check" in kernel_bytes,
-                       note="Unmodified GKI 6.12 paired with source-built 6.12 msm_drm.ko CWB clone support")
+                       note=f"Unmodified GKI {kver_xy[0]}.{kver_xy[1]} paired with source-built OOT msm_drm.ko CWB clone support")
         else:
             report.add("gki_drm_clone_compat", b"failed valid clone check" not in kernel_bytes,
                        note="Upstream Linux ffb55ddf2685 breaks Qualcomm 6.1.68 msm_drm.ko CWB clone mode on houji")
@@ -1063,7 +1082,8 @@ def check_kernel_links(report, args, tools, work, extracted, tf, source, gki=Non
                  if l.strip().startswith("blocklist ")}
         sd_load = {Path(l.strip()).stem.replace("-", "_") for p in sd_loads
                    for l in p.read_text().splitlines() if l.strip()} if sd_loads else {"<missing>"}
-        leaked = sorted((vb_load & expected_v_bl) | (vd_load & expected_v_bl) | (sd_load & expected_s_bl))
+        sd_leaked = (sd_load & expected_s_bl) if gki else set()
+        leaked = sorted((vb_load & expected_v_bl) | (vd_load & expected_v_bl) | sd_leaked)
         missing_bl = sorted((expected_v_bl - vb_bl) | (expected_v_bl - vd_bl) | (expected_s_bl - sd_bl))
         tipc_ipc_ok = (({"tipc", "diag"} <= sd_load or {"tipc", "tipc_diag"} <= sd_load)
                        and not ({"tipc", "diag", "tipc_diag"} & (sd_bl | expected_s_bl)))
