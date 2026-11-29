@@ -164,6 +164,9 @@ VENDOR_FILE_CONTEXTS_TF_PATH = "VENDOR/etc/selinux/vendor_file_contexts"
 VENDOR_UEVENTD_RC_TF_PATH = "VENDOR/etc/ueventd.rc"
 VENDOR_INIT_XIAOMI_RC_TF_PATH = "VENDOR/etc/init/hw/init.xiaomi.rc"
 VENDOR_ATFWD_SECCOMP_TF_PATH = "VENDOR/etc/seccomp_policy/atfwd@2.0.policy"
+VENDOR_GPS_CONF_TF_PATH = "VENDOR/etc/gps.conf"
+VENDOR_PINEAPPLE_VINTF_TF_PATH = "VENDOR/etc/vintf/manifest_pineapple.xml"
+VENDOR_AUDIO_POLICY_TF_PATH = "VENDOR/etc/audio/sku_pineapple/audio_policy_configuration.xml"
 VENDOR_HEALTH_VINTF_TF_PATH = "VENDOR/etc/vintf/manifest/android.hardware.health-service.xiaomi.xml"
 VENDOR_POWERSHARE_VINTF_TF_PATH = "VENDOR/etc/vintf/manifest/vendor.lineage.powershare-service.default.xml"
 DYNAMIC_RO_PARTITIONS = ("system", "system_ext", "product", "vendor", "odm", "system_dlkm", "vendor_dlkm")
@@ -186,7 +189,8 @@ EXTRA_EXTRACTED = {
     OTA_CERTS_APK_PATH, INIT_TARGET_FILES_PATH, EUICC_JNI, RECOVERY_TF_BINARY_PATH,
     VENDOR_BOOTCTRL_TF_PATH, VENDOR_BOOTCTRL_RC_TF_PATH, VENDOR_BOOTCTRL_VINTF_TF_PATH,
     VENDOR_SEPOLICY_CIL_TF_PATH, VENDOR_FILE_CONTEXTS_TF_PATH, VENDOR_UEVENTD_RC_TF_PATH,
-    VENDOR_INIT_XIAOMI_RC_TF_PATH, VENDOR_ATFWD_SECCOMP_TF_PATH,
+    VENDOR_INIT_XIAOMI_RC_TF_PATH, VENDOR_ATFWD_SECCOMP_TF_PATH, VENDOR_GPS_CONF_TF_PATH,
+    VENDOR_PINEAPPLE_VINTF_TF_PATH, VENDOR_AUDIO_POLICY_TF_PATH,
     VENDOR_HEALTH_VINTF_TF_PATH, VENDOR_POWERSHARE_VINTF_TF_PATH,
 }
 LOCAL_PORT_PROJECTS = {"device/xiaomi/houji", "device/xiaomi/sm8650-common", "hardware/xiaomi",
@@ -519,10 +523,13 @@ def check_esim(report, tools, tf, rows):
     overlay_ok = rows.get(ESIM_OVERLAY_APK, {}).get("package") == ESIM_OVERLAY_PACKAGE
     resources = run([tools("aapt2"), "dump", "resources", tf.path(ESIM_OVERLAY_APK)]) if overlay_ok else ""
     capabilities = re.search(r"array/config_telephonyEuiccDeviceCapabilities\n\s*\(\) \(array\) size=(\d+)", resources)
+    gnss_params = re.search(r"array/config_gnssParameters\n\s*\(\) \(array\) size=(\d+)", resources)
     slots = re.search(r"integer/config_num_physical_slots\n\s*\(\) (\d+)", resources)
     report.add("esim_framework_overlay_declares_euicc_capabilities_and_two_physical_slots",
-               overlay_ok and bool(capabilities) and int(capabilities[1]) > 0 and bool(slots) and slots[1] == "2",
+               overlay_ok and bool(capabilities) and int(capabilities[1]) >= 7 and bool(gnss_params)
+               and int(gnss_params[1]) >= 1 and bool(slots) and slots[1] == "2",
                overlay=ESIM_OVERLAY_APK, capability_entries=int(capabilities[1]) if capabilities else None,
+               gnss_parameter_entries=int(gnss_params[1]) if gnss_params else None,
                physical_slots=slots[1] if slots else None)
     regional = "ODM/overlay/HoujiEuiccOverlay.apk"
     installed = apk("houji_regional_overlay", "android.overlay.xiaomi.euicc.houji", regional)
@@ -858,6 +865,11 @@ def check_sepolicy(report, tools, tf):
     atfwd_path = tf.path(VENDOR_ATFWD_SECCOMP_TF_PATH)
     atfwd_lines = {l.strip() for l in atfwd_path.read_text().splitlines()} if atfwd_path.is_file() else set()
     report.add("atfwd_seccomp_allows_lseek", "lseek: 1" in atfwd_lines)
+    gnss_aon_ok = (
+        bool(re.search(r"\(allow vendor_hal_gnss_qti(?:_\d+)? vendor_qc_aon_prop(?:_\d+)? \(file \([^)]*\bread\b", cil))
+        and bool(re.search(r"\(allow vendor_hal_gnss_qti(?:_\d+)? vendor_pd_locater_dbg_prop(?:_\d+)? \(file \([^)]*\bread\b", cil))
+    )
+    report.add("gnss_hal_aon_prop_sepolicy", gnss_aon_ok)
 
 
 def read_cpio(path, capture=()):
@@ -1402,6 +1414,21 @@ def check_build_props(report, args, tf):
         tf.props("PRODUCT/build.prop") if tf.path("PRODUCT/build.prop").is_file() else {}
     )
     health_xml = tf.path(VENDOR_HEALTH_VINTF_TF_PATH).read_text() if tf.path(VENDOR_HEALTH_VINTF_TF_PATH).is_file() else ""
+    pineapple_vintf = tf.path(VENDOR_PINEAPPLE_VINTF_TF_PATH).read_text() if tf.path(VENDOR_PINEAPPLE_VINTF_TF_PATH).is_file() else ""
+    gps_conf = tf.path(VENDOR_GPS_CONF_TF_PATH).read_text() if tf.path(VENDOR_GPS_CONF_TF_PATH).is_file() else ""
+    audio_pol = tf.path(VENDOR_AUDIO_POLICY_TF_PATH).read_text() if tf.path(VENDOR_AUDIO_POLICY_TF_PATH).is_file() else ""
+    spatial_mix_ok = bool(re.search(
+        r'<mixPort name="spatial output"[^>]*flags="AUDIO_OUTPUT_FLAG_SPATIALIZER"[^>]*>\s*'
+        r'<profile[^>]*format="AUDIO_FORMAT_PCM_24_BIT_PACKED"', audio_pol))
+    spatial_sinks_ok = all(
+        bool(re.search(rf'<route[^>]*sink="{re.escape(sink)}"[^>]*sources="[^"]*\bspatial output\b', audio_pol))
+        for sink in ("Speaker", "Wired Headset", "Wired Headphones", "HDMI", "USB Headset Out", "BT A2DP Headphones")
+    )
+    required_hw_perms = {
+        "VENDOR/etc/permissions/android.hardware.wifi.rtt.xml",
+        "VENDOR/etc/permissions/android.hardware.se.omapi.ese.xml",
+        "VENDOR/etc/permissions/android.hardware.se.omapi.uicc.xml",
+    }
     unlock_details = {
         "blur_enabled": system.get("ro.surface_flinger.supports_background_blur") == "1"
                         and prod_props.get("ro.launcher.blur.appLaunch") != "0",
@@ -1412,6 +1439,19 @@ def check_build_props(report, args, tf):
         "xiaomi_health_v5_installed": "VENDOR/bin/hw/android.hardware.health-service.xiaomi" in tf.names
                                       and "VENDOR/bin/hw/android.hardware.health-service.qti" not in tf.names
                                       and "<version>5</version>" in health_xml,
+        "gnss_aidl_v3_vintf": bool(re.search(
+            r"<name>android\.hardware\.gnss</name>\s*<version>3</version>\s*<fqname>IGnss/default</fqname>",
+            pineapple_vintf)),
+        "gnss_nfw_and_xtra_clean": (
+            "NFW_CLIENT_SUPL = com.android.location.fused" in gps_conf
+            and "\nXTRA_CA_PATH=/usr/lib/ssl-1.1/certs" not in gps_conf
+            and "com.lbe.security.miui" not in gps_conf
+        ),
+        "dolby_spatializer_routed": (
+            spatial_mix_ok and spatial_sinks_ok
+            and system.get("ro.audio.stereo_spatialization_enabled") == "true"
+        ),
+        "wifi_rtt_and_omapi_features": required_hw_perms <= tf.names,
     }
     report.add("flagship_hardware_and_ux_unlocks", all(unlock_details.values()), **unlock_details)
     return props

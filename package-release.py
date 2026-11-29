@@ -46,6 +46,7 @@ REQUIRED_CHECKS = (
     "kernel_firmware_load_and_odm_firmware_sepolicy",
     "vendor_mthp_64k_policy_and_sepolicy",
     "atfwd_seccomp_allows_lseek",
+    "gnss_hal_aon_prop_sepolicy",
     "readonly_partitions_use_erofs",
     "userspace_dead_daemons_pruned",
     "flagship_hardware_and_ux_unlocks",

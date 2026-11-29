@@ -5,7 +5,7 @@
 
 ---
 
-## 一、每次升级新 GKI LTS 必查的 6 道用户态契约
+## 一、每次升级新 GKI LTS / Android 大版本必查的 7 道用户态契约
 
 ### 1. 主线 SELinux 新增 Hook 与 `classmap.h` 权限词对账
 新内核编译进机前，先在内核 `common` 仓跑：
@@ -48,3 +48,15 @@ git diff <prev_lts>..<new_lts> -- security/selinux/hooks.c security/selinux/incl
 - **本仓解法**（`patches/device_xiaomi_sm8650-common/0011` + `verify-release.py` `vendor_mthp_64k_policy_and_sepolicy` 门禁）：
   1. 在 `init.xiaomi.rc` 的 `on property:vendor.post_boot.parsed=1` 触发器中（严格晚于 `post_boot.sh`）设置：`defrag = never`、`khugepaged/defrag = 0`、`enabled = madvise`、`hugepages-{16,32,2048}kB/enabled = madvise`、以及 **`hugepages-64kB/enabled = always`**（对应 ARM64 4K 页表下 16 页合并单条硬件 `PTE_CONT` TLB 项，且在 `defrag=never` 下无碎片阻塞、零 fallback 开销）；
   2. 在 `sepolicy/vendor/vendor_init.te` 显式授予 `allow vendor_init sysfs_transparent_hugepage:dir r_dir_perms;` 与 `allow vendor_init sysfs_transparent_hugepage:file rw_file_perms;`。
+
+### 7. 物理硬件能力全量对账与用户态接线四类隐蔽断路（`0012`）
+每次升级 Android 大版本或重整设备树后，必须用 `service list`、`dumpsys location`、`dumpsys audio`、`pm list features` 在真机逐项核查物理硬件是否真正向上层暴露，重点排查以下四类“守护进程活着但功能静默失效”的断路：
+- **闭源 AIDL HAL 的 `AServiceManager_isDeclared()` 静默跳过**：
+  - 高通 `odm/bin/hw/android.hardware.gnss-aidl-service-qti` 进程虽随 `odm` `.rc` 启动，但 `odm/etc/vintf/manifest/vendor.qti.gnss-service.xml` 仅声明了私有 `vendor.qti.gnss`，未声明标准 `android.hardware.gnss`。若 `manifest_pineapple.xml` 漏写 `<name>android.hardware.gnss</name><version>3</version><fqname>IGnss/default</fqname>`，HAL 调用 `AServiceManager_isDeclared` 返回 `false` 后会静默放弃注册 `IGnss/default`，导致双频 GPS (`L1+L5`) 与四轨/三频北斗 (`B1I+B1C+B2a`) 整套卫星定位在 Android 层完全消失。
+  - 非框架辅助定位（SUPL/LPP）归因包必须三端闭环：`configs/gps/gps.conf` 的 `NFW_CLIENT_*`、`CarrierConfigXiaomi` 的 `gps.nfw_proxy_apps`、以及 `FrameworksResXiaomi` 的 `config_gnssParameters`（`NFW_PROXY_APPS=com.android.location.fused`，保证无卡或旧 CarrierConfig 缓存下开机首秒即生效），同时切勿将 `XTRA_CA_PATH` 指向 `/system/etc/security/cacerts`（Android 走 `vendor.qti.hardware.cacert` IPC，直读系统证书会触发 Treble `neverallow` 拒绝）。
+- **`common.mk` 顶部同步 `include` 引发的 `PRODUCT_COPY_FILES` 先胜出覆盖**：
+  - AOSP Make 的 `PRODUCT_COPY_FILES` 遵循 **first-match wins**。当 `common.mk` 为 `filter-out` 无用专有模块而在顶部 `include vendor/xiaomi/sm8650-common/sm8650-common-vendor.mk` 时，任何需要覆盖专有仓同名目标路径的配置文件（如 `audio_policy_configuration.xml`、`gps.conf`、`atfwd@2.0.policy`）**必须放在 `include` 之前并在 `filter-out` 中剔除专有仓原条目**，否则设备树修改会被静默忽略。
+- **杜比空间音频 (`Spatializer`) 的开机路由判据**：
+  - `AudioPolicyService::onFirstRef()` 仅在开机初始化时检查一次 `canBeSpatialized()`。若 `audio_policy_configuration.xml` 的 `spatial output`（需对齐原厂 PAL 24-bit `AUDIO_FORMAT_PCM_24_BIT_PACKED`）未纳入内置双扬声器 `Speaker` 的 `sources`，开机未插耳机时 `mAvailableOutputDevices` 与 `spatial output` 路由无交集，会导致整个生命周期跳过 `Spatializer::create()` 报错 `No Spatializer found`。须同步覆盖 `Speaker` / 有线 / USB / 蓝牙耳机路由并设置 `ro.audio.stereo_spatialization_enabled=true`。
+- **硬件 Feature XML、Wi-Fi 7 热点与 5G eSIM 能力对账**：
+  - 确保 `android.hardware.wifi.rtt.xml`、`android.hardware.se.omapi.{ese,uicc}.xml`、`WIFI_FEATURE_HOSTAPD_11BE := true`（配合无优先级冲突的 `WifiResTarget` `400` / `WifiResTarget_spf` `500` `config_wifiSoftapIeee80211beSupported=true`）以及 `config_telephonyEuiccDeviceCapabilities` 中的 `nfc,1` / `nrepc,16` / `nr5gc,16` / `eutran5gc,16` 全部由 `verify-release.py` 门禁锁死。

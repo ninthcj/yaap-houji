@@ -1,0 +1,1079 @@
+From b26e875a9ea76d35b7357372b4aab437898e611e Mon Sep 17 00:00:00 2001
+From: ninthcj <327845320+ninthcj@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 10:29:12 -0400
+Subject: [PATCH] sm8650-common: wire multi-band GNSS V3, Dolby Spatializer,
+ Wi-Fi 7 SoftAP, RTT, OMAPI and 5G eUICC
+
+---
+ BoardConfigCommon.mk                          |   1 +
+ common.mk                                     |  10 +-
+ configs/audio/audio_policy_configuration.xml  | 208 ++------
+ configs/gps/gps.conf                          | 461 ++++++++++++++++++
+ configs/properties/system.prop                |   1 +
+ configs/vintf/manifest_pineapple.xml          |   5 +
+ .../CarrierConfigXiaomi/res/xml/vendor.xml    |   2 +-
+ .../FrameworksResXiaomi/res/values/config.xml |   9 +
+ overlay/WifiResTarget/AndroidManifest.xml     |   2 +-
+ overlay/WifiResTarget/res/values/bools.xml    |   2 +-
+ .../WifiResTarget_spf/res/values/bools.xml    |   1 +
+ sepolicy/vendor/hal_misc_fixes.te             |   3 +
+ 12 files changed, 526 insertions(+), 179 deletions(-)
+ create mode 100644 configs/gps/gps.conf
+
+diff --git a/BoardConfigCommon.mk b/BoardConfigCommon.mk
+index 8eec1b4..73def94 100644
+--- a/BoardConfigCommon.mk
++++ b/BoardConfigCommon.mk
+@@ -222,6 +222,7 @@ WIFI_DRIVER_STATE_CTRL_PARAM := "/dev/wlan"
+ WIFI_DRIVER_STATE_OFF := "OFF"
+ WIFI_DRIVER_STATE_ON := "ON"
+ WIFI_FEATURE_HOSTAPD_11AX := true
++WIFI_FEATURE_HOSTAPD_11BE := true
+ WIFI_HIDL_FEATURE_DUAL_INTERFACE := true
+ WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY := true
+ WPA_SUPPLICANT_VERSION := VER_0_8_X
+diff --git a/common.mk b/common.mk
+index efa64d9..a6f0a42 100644
+--- a/common.mk
++++ b/common.mk
+@@ -4,9 +4,11 @@
+ # SPDX-License-Identifier: Apache-2.0
+ #
+ 
+-# Override stock atfwd seccomp policy lacking bionic lseek allowance
++# Override stock audio policy, gps.conf NFW/XTRA settings, and atfwd seccomp policy
+ # (must precede vendor include so first PRODUCT_COPY_FILES entry wins)
+ PRODUCT_COPY_FILES += \
++    device/xiaomi/sm8650-common/configs/audio/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio/sku_pineapple/audio_policy_configuration.xml \
++    device/xiaomi/sm8650-common/configs/gps/gps.conf:$(TARGET_COPY_OUT_VENDOR)/etc/gps.conf \
+     device/xiaomi/sm8650-common/configs/seccomp/atfwd@2.0.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/atfwd@2.0.policy
+ 
+ # Include proprietary setup synchronously so unused HyperOS/payment/SLA daemons can be pruned cleanly.
+@@ -45,6 +47,8 @@ PRODUCT_COPY_FILES := $(filter-out \
+     vendor/xiaomi/sm8650-common/proprietary/odm/etc/init/vendor.xiaomi.hardware.aidl.tidaservice-service.rc:$(TARGET_COPY_OUT_ODM)/etc/init/vendor.xiaomi.hardware.aidl.tidaservice-service.rc \
+     vendor/xiaomi/sm8650-common/proprietary/odm/etc/init/vendor.xiaomi.hardware.mfidoca-service.rc:$(TARGET_COPY_OUT_ODM)/etc/init/vendor.xiaomi.hardware.mfidoca-service.rc \
+     vendor/xiaomi/sm8650-common/proprietary/odm/etc/init/vendor.xiaomi.hardware.mlipay-service.rc:$(TARGET_COPY_OUT_ODM)/etc/init/vendor.xiaomi.hardware.mlipay-service.rc \
++    vendor/xiaomi/sm8650-common/proprietary/vendor/etc/audio/sku_pineapple/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio/sku_pineapple/audio_policy_configuration.xml \
++    vendor/xiaomi/sm8650-common/proprietary/vendor/etc/gps.conf:$(TARGET_COPY_OUT_VENDOR)/etc/gps.conf \
+     vendor/xiaomi/sm8650-common/proprietary/vendor/etc/init/slad.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/slad.rc \
+     vendor/xiaomi/sm8650-common/proprietary/vendor/etc/init/vendor.qti.sla.service@1.0-service.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/vendor.qti.sla.service@1.0-service.rc \
+     vendor/xiaomi/sm8650-common/proprietary/vendor/etc/init/vendor.rongcard.eid@1.0-service.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/vendor.rongcard.eid@1.0-service.rc \
+@@ -142,7 +146,6 @@ PRODUCT_PACKAGES += \
+ AUDIO_HAL_DIR := hardware/qcom-caf/sm8650/audio/primary-hal
+ 
+ PRODUCT_COPY_FILES += \
+-    $(LOCAL_PATH)/configs/audio/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio/sku_pineapple/audio_policy_configuration.xml \
+     $(LOCAL_PATH)/configs/audio/bluetooth_qti_hearing_aid_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_qti_hearing_aid_audio_policy_configuration.xml
+ 
+ PRODUCT_COPY_FILES += \
+@@ -278,6 +281,8 @@ PRODUCT_COPY_FILES += \
+     frameworks/native/data/etc/android.hardware.nfc.hce.xml:$(TARGET_COPY_OUT_ODM)/etc/permissions/android.hardware.nfc.hce.xml \
+     frameworks/native/data/etc/android.hardware.nfc.uicc.xml:$(TARGET_COPY_OUT_ODM)/etc/permissions/android.hardware.nfc.uicc.xml \
+     frameworks/native/data/etc/android.hardware.nfc.xml:$(TARGET_COPY_OUT_ODM)/etc/permissions/android.hardware.nfc.xml \
++    frameworks/native/data/etc/android.hardware.se.omapi.ese.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.se.omapi.ese.xml \
++    frameworks/native/data/etc/android.hardware.se.omapi.uicc.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.se.omapi.uicc.xml \
+     frameworks/native/data/etc/com.android.nfc_extras.xml:$(TARGET_COPY_OUT_ODM)/etc/permissions/com.android.nfc_extras.xml \
+     frameworks/native/data/etc/com.nxp.mifare.xml:$(TARGET_COPY_OUT_ODM)/etc/permissions/com.nxp.mifare.xml
+ 
+@@ -464,6 +469,7 @@ PRODUCT_COPY_FILES += \
+     frameworks/native/data/etc/android.hardware.wifi.aware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.aware.xml \
+     frameworks/native/data/etc/android.hardware.wifi.direct.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.direct.xml \
+     frameworks/native/data/etc/android.hardware.wifi.passpoint.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.passpoint.xml \
++    frameworks/native/data/etc/android.hardware.wifi.rtt.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.rtt.xml \
+     frameworks/native/data/etc/android.hardware.wifi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.xml
+ 
+ # WiFi firmware symlinks
+diff --git a/configs/audio/audio_policy_configuration.xml b/configs/audio/audio_policy_configuration.xml
+index 2f592f0..13de981 100644
+--- a/configs/audio/audio_policy_configuration.xml
++++ b/configs/audio/audio_policy_configuration.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+-<!-- Copyright (c) 2016-2020, The Linux Foundation. All rights reserved
++<!-- Copyright (c) 2016-2021, The Linux Foundation. All rights reserved
+      Not a Contribution.
+ -->
+ <!-- Copyright (C) 2015 The Android Open Source Project
+@@ -17,13 +17,6 @@
+      limitations under the License.
+ -->
+ 
+-<!--
+-Changes from Qualcomm Innovation Center, Inc. are provided under the following license:
+-
+-Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+-SPDX-License-Identifier: BSD-3-Clause-Clear
+--->
+-
+ <audioPolicyConfiguration version="7.0" xmlns:xi="http://www.w3.org/2001/XInclude">
+     <!-- version section contains a “version” tag in the form “major.minor” e.g version=”1.0” -->
+ 
+@@ -63,17 +56,15 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
+                 <item>Built-In Back Mic</item>
+                 <item>FM Tuner</item>
+                 <item>Telephony Rx</item>
+-                <item>Echo Reference</item>
+             </attachedDevices>
+             <defaultOutputDevice>Speaker</defaultOutputDevice>
+             <mixPorts>
+                 <mixPort name="primary output" role="source" flags="AUDIO_OUTPUT_FLAG_FAST AUDIO_OUTPUT_FLAG_PRIMARY">
+-                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
++                    <profile name="" format="AUDIO_FORMAT_PCM_24_BIT_PACKED"
+                              samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                 </mixPort>
+-                <mixPort name="raw" role="source"
+-                        flags="AUDIO_OUTPUT_FLAG_FAST AUDIO_OUTPUT_FLAG_RAW">
+-                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
++                <mixPort name="raw" role="source" flags="AUDIO_OUTPUT_FLAG_FAST AUDIO_OUTPUT_FLAG_RAW">
++                    <profile name="" format="AUDIO_FORMAT_PCM_24_BIT_PACKED"
+                              samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                 </mixPort>
+                 <mixPort name="haptics output" role="source">
+@@ -82,31 +73,22 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
+                 </mixPort>
+                 <mixPort name="deep_buffer" role="source"
+                         flags="AUDIO_OUTPUT_FLAG_DEEP_BUFFER">
+-                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+-                             samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+-                    <profile name="" format="AUDIO_FORMAT_PCM_8_24_BIT"
+-                             samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                     <profile name="" format="AUDIO_FORMAT_PCM_24_BIT_PACKED"
+                              samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+-                    <profile name="" format="AUDIO_FORMAT_PCM_32_BIT"
+-                             samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                 </mixPort>
+                 <mixPort name="mmap_no_irq_out" role="source" flags="AUDIO_OUTPUT_FLAG_DIRECT AUDIO_OUTPUT_FLAG_MMAP_NOIRQ">
+                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                              samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+-                    <profile name="" format="AUDIO_FORMAT_PCM_8_24_BIT"
+-                             samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+-                    <profile name="" format="AUDIO_FORMAT_PCM_24_BIT_PACKED"
+-                             samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+-                    <profile name="" format="AUDIO_FORMAT_PCM_32_BIT"
+-                             samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                 </mixPort>
+                 <mixPort name="hifi_playback" role="source" />
+                 <mixPort name="spatial output" role="source" flags="AUDIO_OUTPUT_FLAG_SPATIALIZER">
+-                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
++                    <profile name="" format="AUDIO_FORMAT_PCM_24_BIT_PACKED"
+                              samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                 </mixPort>
+-                <mixPort name="direct_pcm" role="source" recommendedMuteDurationMs="160"
++                <mixPort name="compress_passthrough" role="source"
++                        flags="AUDIO_OUTPUT_FLAG_DIRECT AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD AUDIO_OUTPUT_FLAG_NON_BLOCKING">
++                </mixPort>
++                <mixPort name="direct_pcm" role="source"
+                         flags="AUDIO_OUTPUT_FLAG_DIRECT">
+                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                              samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000"
+@@ -156,9 +138,6 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
+                     <profile name="" format="AUDIO_FORMAT_WMA_PRO"
+                              samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000"
+                              channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO AUDIO_CHANNEL_OUT_2POINT1 AUDIO_CHANNEL_OUT_QUAD AUDIO_CHANNEL_OUT_PENTA AUDIO_CHANNEL_OUT_5POINT1 AUDIO_CHANNEL_OUT_6POINT1 AUDIO_CHANNEL_OUT_7POINT1"/>
+-                    <profile name="" format="AUDIO_FORMAT_VORBIS"
+-                             samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000 128000 176400 192000"
+-                             channelMasks="AUDIO_CHANNEL_OUT_STEREO AUDIO_CHANNEL_OUT_MONO"/>
+                     <profile name="" format="AUDIO_FORMAT_AAC_ADTS_LC"
+                              samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000"
+                              channelMasks="AUDIO_CHANNEL_OUT_STEREO AUDIO_CHANNEL_OUT_MONO"/>
+@@ -168,18 +147,15 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
+                     <profile name="" format="AUDIO_FORMAT_AAC_ADTS_HE_V2"
+                              samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 64000 88200 96000"
+                              channelMasks="AUDIO_CHANNEL_OUT_STEREO AUDIO_CHANNEL_OUT_MONO"/>
+-                    <profile name="" format="AUDIO_FORMAT_OPUS"
+-                             samplingRates="8000 12000 16000 24000 48000"
+-                             channelMasks="AUDIO_CHANNEL_OUT_STEREO AUDIO_CHANNEL_OUT_MONO"/>
+                 </mixPort>
+                 <mixPort name="voice_tx" role="source">
+                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                              samplingRates="8000 16000 48000" channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO"/>
+                 </mixPort>
+                 <mixPort name="voip_rx" role="source"
+-                         flags="AUDIO_OUTPUT_FLAG_VOIP_RX">
++                         flags="AUDIO_OUTPUT_FLAG_DIRECT AUDIO_OUTPUT_FLAG_VOIP_RX">
+                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+-                             samplingRates="8000 16000 32000 48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
++                             samplingRates="8000 16000 32000 48000" channelMasks="AUDIO_CHANNEL_OUT_MONO"/>
+                 </mixPort>
+                 <mixPort name="incall_music_uplink" role="source"
+                         flags="AUDIO_OUTPUT_FLAG_INCALL_MUSIC">
+@@ -190,33 +166,15 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
+ 
+                 <mixPort name="primary input" role="sink" maxOpenCount="2" maxActiveCount="2">
+                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+-                             samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000"
++                             samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 96000"
+                              channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO AUDIO_CHANNEL_IN_FRONT_BACK"/>
+                 </mixPort>
+-                <mixPort name="compress-input" role="sink"
+-                         flags="AUDIO_INPUT_FLAG_DIRECT" >
+-                    <profile name="compress-capture-AAC-LC" format="AUDIO_FORMAT_AAC_LC"
+-                             samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000"
+-                             channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO AUDIO_CHANNEL_IN_FRONT_BACK"/>
+-                    <profile name="compress-capture-AAC-HE-V1" format="AUDIO_FORMAT_AAC_ADTS_HE_V1"
+-                             samplingRates="24000 32000 44100 48000"
+-                             channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO AUDIO_CHANNEL_IN_FRONT_BACK"/>
+-                    <profile name="compress-capture-AAC-HE-V2" format="AUDIO_FORMAT_AAC_ADTS_HE_V2"
+-                             samplingRates="24000 32000 44100 48000"
+-                             channelMasks="AUDIO_CHANNEL_IN_STEREO"/>
+-                </mixPort>
+                 <mixPort name="fast input" role="sink"
+                          flags="AUDIO_INPUT_FLAG_FAST">
+                      <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                               samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000"
+                               channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO AUDIO_CHANNEL_IN_FRONT_BACK"/>
+                 </mixPort>
+-                <mixPort name="fast_raw_input" role="sink"
+-                         flags="AUDIO_INPUT_FLAG_FAST AUDIO_INPUT_FLAG_RAW">
+-                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+-                              samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000"
+-                              channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO AUDIO_CHANNEL_IN_FRONT_BACK"/>
+-                </mixPort>
+                 <mixPort name="quad mic" role="sink">
+                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                         samplingRates="48000"
+@@ -234,9 +192,6 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
+                     <profile name="" format="AUDIO_FORMAT_PCM_32_BIT"
+                              samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 88200 96000 176400 192000"
+                              channelMasks="AUDIO_CHANNEL_IN_5POINT1 AUDIO_CHANNEL_INDEX_MASK_6 AUDIO_CHANNEL_INDEX_MASK_8"/>
+-                    <profile name="" format="AUDIO_FORMAT_PCM_FLOAT"
+-                             samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 88200 96000 176400 192000"
+-                             channelMasks="AUDIO_CHANNEL_IN_5POINT1 AUDIO_CHANNEL_INDEX_MASK_6 AUDIO_CHANNEL_INDEX_MASK_8"/>
+                 </mixPort>
+                 <mixPort name="record_24" role="sink" maxOpenCount="2" maxActiveCount="2">
+                     <profile name="" format="AUDIO_FORMAT_PCM_24_BIT_PACKED"
+@@ -245,9 +200,6 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
+                     <profile name="" format="AUDIO_FORMAT_PCM_8_24_BIT"
+                              samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 96000 192000"
+                              channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO AUDIO_CHANNEL_IN_FRONT_BACK AUDIO_CHANNEL_INDEX_MASK_3 AUDIO_CHANNEL_INDEX_MASK_4"/>
+-                    <profile name="" format="AUDIO_FORMAT_PCM_FLOAT"
+-                             samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000 96000 192000"
+-                             channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO AUDIO_CHANNEL_IN_FRONT_BACK AUDIO_CHANNEL_INDEX_MASK_3 AUDIO_CHANNEL_INDEX_MASK_4"/>
+                 </mixPort>
+                 <mixPort name="voice_rx" role="sink">
+                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+@@ -257,13 +209,6 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
+                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                              samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000"
+                              channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO AUDIO_CHANNEL_IN_FRONT_BACK AUDIO_CHANNEL_INDEX_MASK_3"/>
+-                    <profile name="" format="AUDIO_FORMAT_PCM_24_BIT_PACKED"
+-                             samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000"
+-                             channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO AUDIO_CHANNEL_IN_FRONT_BACK AUDIO_CHANNEL_INDEX_MASK_3"/>
+-                    <profile name="" format="AUDIO_FORMAT_PCM_8_24_BIT"
+-                             samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000"
+-                             channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO AUDIO_CHANNEL_IN_FRONT_BACK AUDIO_CHANNEL_INDEX_MASK_3"/>
+-
+                 </mixPort>
+                 <mixPort name="hifi_input" role="sink" />
+             </mixPorts>
+@@ -314,44 +259,25 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
+                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                              samplingRates="8000 11025 16000 22050 32000 44100 48000 64000 88200 96000 128000 176400 192000"/>
+                 </devicePort>
+-                <devicePort tagName="IP out" type="AUDIO_DEVICE_OUT_IP" role="sink">
+-                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+-                             samplingRates="8000 11025 16000 22050 32000 44100 48000 64000 88200 96000 128000 176400 192000"/>
+-                </devicePort>
+                 <devicePort tagName="FM" type="AUDIO_DEVICE_OUT_FM" role="sink">
+                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                              samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO"/>
+                 </devicePort>
+                 <devicePort tagName="BT A2DP Out" type="AUDIO_DEVICE_OUT_BLUETOOTH_A2DP" role="sink"
+-                            encodedFormats="AUDIO_FORMAT_SBC AUDIO_FORMAT_AAC AUDIO_FORMAT_APTX AUDIO_FORMAT_APTX_HD AUDIO_FORMAT_LDAC AUDIO_FORMAT_CELT AUDIO_FORMAT_APTX_ADAPTIVE AUDIO_FORMAT_APTX_TWSP">
++                            encodedFormats="AUDIO_FORMAT_SBC AUDIO_FORMAT_AAC AUDIO_FORMAT_APTX AUDIO_FORMAT_APTX_HD AUDIO_FORMAT_LDAC AUDIO_FORMAT_CELT AUDIO_FORMAT_APTX_ADAPTIVE AUDIO_FORMAT_APTX_TWSP AUDIO_FORMAT_LC3 AUDIO_FORMAT_LHDC">
+                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                              samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                 </devicePort>
+                 <devicePort tagName="BT A2DP Headphones" type="AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES" role="sink"
+-                            encodedFormats="AUDIO_FORMAT_SBC AUDIO_FORMAT_AAC AUDIO_FORMAT_APTX AUDIO_FORMAT_APTX_HD AUDIO_FORMAT_LDAC AUDIO_FORMAT_CELT AUDIO_FORMAT_APTX_ADAPTIVE AUDIO_FORMAT_APTX_TWSP">
++                            encodedFormats="AUDIO_FORMAT_SBC AUDIO_FORMAT_AAC AUDIO_FORMAT_APTX AUDIO_FORMAT_APTX_HD AUDIO_FORMAT_LDAC AUDIO_FORMAT_CELT AUDIO_FORMAT_APTX_ADAPTIVE AUDIO_FORMAT_APTX_TWSP AUDIO_FORMAT_LC3 AUDIO_FORMAT_LHDC">
+                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                              samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                 </devicePort>
+                 <devicePort tagName="BT A2DP Speaker" type="AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER" role="sink"
+-                            encodedFormats="AUDIO_FORMAT_SBC AUDIO_FORMAT_AAC AUDIO_FORMAT_APTX AUDIO_FORMAT_APTX_HD AUDIO_FORMAT_LDAC AUDIO_FORMAT_CELT AUDIO_FORMAT_APTX_ADAPTIVE AUDIO_FORMAT_APTX_TWSP">
++                            encodedFormats="AUDIO_FORMAT_SBC AUDIO_FORMAT_AAC AUDIO_FORMAT_APTX AUDIO_FORMAT_APTX_HD AUDIO_FORMAT_LDAC AUDIO_FORMAT_CELT AUDIO_FORMAT_APTX_ADAPTIVE AUDIO_FORMAT_APTX_TWSP AUDIO_FORMAT_LC3 AUDIO_FORMAT_LHDC">
+                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                              samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                 </devicePort>
+-                <devicePort tagName="BT BLE Out" type="AUDIO_DEVICE_OUT_BLE_HEADSET" role="sink"
+-                            encodedFormats="AUDIO_FORMAT_LC3 VX_AUDIO_FORMAT_APTX_ADAPTIVE_QLEA">
+-                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+-                             samplingRates="8000 16000 32000 48000" channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO"/>
+-                </devicePort>
+-                <devicePort tagName="BT BLE Speaker" type="AUDIO_DEVICE_OUT_BLE_SPEAKER" role="sink"
+-                            encodedFormats="AUDIO_FORMAT_LC3 VX_AUDIO_FORMAT_APTX_ADAPTIVE_QLEA">
+-                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+-                             samplingRates="8000 16000 32000 48000" channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO"/>
+-                </devicePort>
+-                <devicePort tagName="BT BLE Broadcast" type="AUDIO_DEVICE_OUT_BLE_BROADCAST" role="sink"
+-                            encodedFormats="AUDIO_FORMAT_LC3">
+-                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+-                             samplingRates="8000 16000 32000 48000" channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO"/>
+-                </devicePort>
+                 <devicePort tagName="USB Device Out" type="AUDIO_DEVICE_OUT_USB_DEVICE" role="sink">
+                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                              samplingRates="44100 48000 64000 88200 96000 128000 176400 192000"/>
+@@ -366,16 +292,6 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
+                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                              samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000"
+                              channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO AUDIO_CHANNEL_IN_FRONT_BACK"/>
+-                    <!-- To support compress offload capture such that client can query -->
+-                    <profile name="compress-capture-AAC-LC" format="AUDIO_FORMAT_AAC_LC"
+-                             samplingRates="8000 11025 12000 16000 22050 24000 32000 44100 48000"
+-                             channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO AUDIO_CHANNEL_IN_FRONT_BACK"/>
+-                    <profile name="compress-capture-AAC-HE-V1" format="AUDIO_FORMAT_AAC_ADTS_HE_V1"
+-                             samplingRates="24000 32000 44100 48000"
+-                             channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO AUDIO_CHANNEL_IN_FRONT_BACK"/>
+-                    <profile name="compress-capture-AAC-HE-V2" format="AUDIO_FORMAT_AAC_ADTS_HE_V2"
+-                             samplingRates="24000 32000 44100 48000"
+-                             channelMasks="AUDIO_CHANNEL_IN_STEREO"/>
+                 </devicePort>
+                 <devicePort tagName="Built-In Back Mic" type="AUDIO_DEVICE_IN_BACK_MIC" role="source">
+                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+@@ -399,13 +315,6 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
+                 <devicePort tagName="Telephony Rx" type="AUDIO_DEVICE_IN_TELEPHONY_RX" role="source">
+                     <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                              samplingRates="8000 16000 48000" channelMasks="AUDIO_CHANNEL_IN_MONO"/>
+-                    <gains>
+-                        <gain name="gain_1" mode="AUDIO_GAIN_MODE_JOINT"
+-                              minValueMB="-8400"
+-                              maxValueMB="4000"
+-                              defaultValueMB="0"
+-                              stepValueMB="100"/>
+-                    </gains>
+                 </devicePort>
+                 <devicePort tagName="USB Device In" type="AUDIO_DEVICE_IN_USB_DEVICE" role="source">
+                 </devicePort>
+@@ -416,114 +325,65 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
+                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                             samplingRates="44100 48000" channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO"/>
+                 </devicePort>
+-                <devicePort tagName="Echo Reference" type="AUDIO_DEVICE_IN_ECHO_REFERENCE" role="source">
+-                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+-                             samplingRates="48000" channelMasks="AUDIO_CHANNEL_IN_MONO"/>
+-                </devicePort>
+-                <devicePort tagName="BLE In" type="AUDIO_DEVICE_IN_BLE_HEADSET" role="source"
+-                            encodedFormats="AUDIO_FORMAT_LC3">
+-                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+-                             samplingRates="8000 16000 24000 44100 48000" channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO"/>
+-                </devicePort>
+-                <devicePort tagName="Proxy In" type="AUDIO_DEVICE_IN_PROXY" role="source">
+-                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+-                             samplingRates="8000 11025 16000 22050 32000 44100 48000 64000 88200 96000 128000 176400 192000"/>
+-                </devicePort>
+-                <devicePort tagName="IP In" type="AUDIO_DEVICE_IN_IP" role="source">
+-                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+-                             samplingRates="8000 11025 16000 22050 32000 44100 48000 64000 88200 96000 128000 176400 192000"/>
+-                </devicePort>
+             </devicePorts>
+             <!-- route declaration, i.e. list all available sources for a given sink -->
+             <routes>
+                 <route type="mix" sink="Earpiece"
+-                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,mmap_no_irq_out,haptics output,Telephony Rx"/>
++                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,mmap_no_irq_out,haptics output"/>
+                 <route type="mix" sink="Speaker"
+-                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,mmap_no_irq_out,haptics output,Telephony Rx"/>
++                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,mmap_no_irq_out,haptics output,spatial output"/>
+                 <route type="mix" sink="Wired Headset"
+-                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,mmap_no_irq_out,haptics output,Telephony Rx"/>
++                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,mmap_no_irq_out,haptics output,spatial output"/>
+                 <route type="mix" sink="Wired Headphones"
+-                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,mmap_no_irq_out,haptics output,Telephony Rx"/>
++                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,mmap_no_irq_out,haptics output,spatial output"/>
+                 <route type="mix" sink="Line"
+-                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,mmap_no_irq_out,haptics output,Telephony Rx"/>
++                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,mmap_no_irq_out,haptics output"/>
+                 <route type="mix" sink="HDMI"
+-                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,haptics output,Telephony Rx"/>
++                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,compress_passthrough,voip_rx,haptics output,spatial output"/>
+                 <route type="mix" sink="Proxy"
+-                       sources="primary output,deep_buffer,direct_pcm,compressed_offload,haptics output"/>
+-                <route type="mix" sink="IP out"
+-                       sources="primary output,deep_buffer,direct_pcm,compressed_offload,haptics output"/>
++                       sources="primary output,deep_buffer,direct_pcm,compressed_offload"/>
+                 <route type="mix" sink="FM"
+                        sources="primary output"/>
+                 <route type="mix" sink="BT SCO"
+-                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,haptics output,spatial output,Telephony Rx"/>
++                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,haptics output,spatial output"/>
+                 <route type="mix" sink="BT SCO Headset"
+-                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,haptics output,spatial output,Telephony Rx"/>
+-                <route type="mix" sink="BT BLE Out"
+-                       sources="primary output,raw,mmap_no_irq_out,deep_buffer,direct_pcm,compressed_offload,voip_rx,haptics output,spatial output,Telephony Rx"/>
++                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,haptics output,spatial output"/>
+                 <route type="mix" sink="BT SCO Car Kit"
+-                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,haptics output,spatial output,Telephony Rx"/>
++                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,haptics output,spatial output"/>
+                 <route type="mix" sink="USB Device Out"
+-                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,mmap_no_irq_out,hifi_playback,haptics output,Telephony Rx"/>
++                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,mmap_no_irq_out,hifi_playback,haptics output"/>
+                 <route type="mix" sink="USB Headset Out"
+-                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,mmap_no_irq_out,hifi_playback,haptics output,Telephony Rx"/>
++                       sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,mmap_no_irq_out,hifi_playback,haptics output,spatial output"/>
+                 <route type="mix" sink="Telephony Tx"
+                        sources="voice_tx,incall_music_uplink"/>
+                 <route type="mix" sink="voice_rx"
+                        sources="Telephony Rx"/>
+                 <route type="mix" sink="primary input"
+-                       sources="Built-In Mic,Built-In Back Mic,Wired Headset Mic,BT SCO Headset Mic,FM Tuner,Telephony Rx,A2DP In,Echo Reference,BLE In,Proxy In,IP In"/>
+-                <route type="mix" sink="compress-input"
+-                       sources="Built-In Mic,Built-In Back Mic,BT SCO Headset Mic,Wired Headset Mic,USB Device In,USB Headset In,BLE In,Proxy In,IP In"/>
++                       sources="Built-In Mic,Built-In Back Mic,Wired Headset Mic,BT SCO Headset Mic,FM Tuner,Telephony Rx,A2DP In"/>
+                 <route type="mix" sink="usb_surround_sound"
+                        sources="USB Device In,USB Headset In"/>
+                 <route type="mix" sink="fast input"
+-                       sources="Built-In Mic,Built-In Back Mic,BT SCO Headset Mic,USB Device In,USB Headset In,Wired Headset Mic,Proxy In,IP In"/>
+-                <route type="mix" sink="fast_raw_input"
+-                       sources="Built-In Mic,Built-In Back Mic,BT SCO Headset Mic,USB Device In,USB Headset In,Wired Headset Mic,Proxy In,IP In"/>
++                       sources="Built-In Mic,Built-In Back Mic,BT SCO Headset Mic,USB Device In,USB Headset In,Wired Headset Mic"/>
+                 <route type="mix" sink="quad mic"
+                        sources="Built-In Mic,Built-In Back Mic,BT SCO Headset Mic,USB Device In,USB Headset In,Wired Headset Mic"/>
+                 <route type="mix" sink="voip_tx"
+-                       sources="Built-In Mic,Built-In Back Mic,BT SCO Headset Mic,USB Device In,USB Headset In,Wired Headset Mic,BLE In"/>
++                       sources="Built-In Mic,Built-In Back Mic,BT SCO Headset Mic,USB Device In,USB Headset In,Wired Headset Mic"/>
+                 <route type="mix" sink="record_24"
+-                       sources="Built-In Mic,Built-In Back Mic,Wired Headset Mic,A2DP In,BLE In"/>
++                       sources="Built-In Mic,Built-In Back Mic,Wired Headset Mic,A2DP In"/>
+                 <route type="mix" sink="mmap_no_irq_in"
+-                       sources="Built-In Mic,Built-In Back Mic,BT SCO Headset Mic,USB Device In,USB Headset In,Wired Headset Mic"/>
++                       sources="Built-In Mic,Built-In Back Mic,Wired Headset Mic,USB Device In,USB Headset In"/>
+                 <route type="mix" sink="BT A2DP Out"
+                        sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,mmap_no_irq_out,haptics output,spatial output"/>
+                 <route type="mix" sink="BT A2DP Headphones"
+                        sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,mmap_no_irq_out,haptics output,spatial output"/>
+                 <route type="mix" sink="BT A2DP Speaker"
+                        sources="primary output,raw,deep_buffer,direct_pcm,compressed_offload,voip_rx,mmap_no_irq_out,haptics output"/>
+-                <route type="mix" sink="BT BLE Speaker"
+-                       sources="primary output,raw,mmap_no_irq_out,deep_buffer,direct_pcm,compressed_offload,voip_rx,haptics output"/>
+-                <route type="mix" sink="BT BLE Broadcast"
+-                       sources="primary output,deep_buffer,direct_pcm,compressed_offload"/>
+                 <route type="mix" sink="hifi_input" sources="USB Device In,USB Headset In" />
+             </routes>
+ 
+         </module>
+ 
+-        <!-- A2DP Audio HAL -->
+-        <!-- <module name="a2dp" halVersion="2.0">
+-            <mixPorts>
+-                <mixPort name="a2dp input" role="sink">
+-                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+-                             samplingRates="44100 48000" channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO"/>
+-                </mixPort>
+-            </mixPorts>
+ 
+-            <devicePorts>
+-                <devicePort tagName="BT A2DP In" type="AUDIO_DEVICE_IN_BLUETOOTH_A2DP" role="source">
+-                    <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+-                             samplingRates="44100 48000" channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO"/>
+-                </devicePort>
+-            </devicePorts>
+-
+-            <routes>
+-                <route type="mix" sink="a2dp input"
+-                       sources="BT A2DP In"/>
+-            </routes>
+-        </module> -->
+ 
+         <!-- Usb Audio HAL -->
+         <module name="usb" halVersion="2.0">
+@@ -549,7 +409,7 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
+         <xi:include href="/vendor/etc/r_submix_audio_policy_configuration.xml"/>
+ 
+         <!-- Bluetooth Audio HAL for hearing aid -->
+-        <xi:include href="/vendor/etc/bluetooth_hearing_aid_audio_policy_configuration.xml"/>
++        <xi:include href="/vendor/etc/bluetooth_qti_hearing_aid_audio_policy_configuration.xml"/>
+ 
+     </modules>
+     <!-- End of Modules section -->
+@@ -561,4 +421,4 @@ SPDX-License-Identifier: BSD-3-Clause-Clear
+ 
+     <!-- End of Volume section -->
+ 
+-</audioPolicyConfiguration>
+\ No newline at end of file
++</audioPolicyConfiguration>
+diff --git a/configs/gps/gps.conf b/configs/gps/gps.conf
+new file mode 100644
+index 0000000..1cc820f
+--- /dev/null
++++ b/configs/gps/gps.conf
+@@ -0,0 +1,461 @@
++# Error Estimate
++# _SET = 1
++# _CLEAR = 0
++ERR_ESTIMATE=0
++
++#NTP server
++NTP_SERVER=time.xtracloud.net
++NTP_SERVER_2=asia.pool.ntp.org
++NTP_SERVER_3=0.cn.pool.ntp.org
++
++#XTRA CA path
++# Android uses vendor.qti.hardware.cacert IPC instead of LE openssl cert dir
++#XTRA_CA_PATH=/usr/lib/ssl-1.1/certs
++
++# DEBUG LEVELS: 0 - none, 1 - Error, 2 - Warning, 3 - Info
++#               4 - Debug, 5 - Verbose,
++#               6-ALL (extra verbose for those repeated events)
++# If DEBUG_LEVEL is commented, Android's logging levels will be used
++DEBUG_LEVEL = 3
++
++# QXDM LOG if ENABLED (1) LOC_LOG macros will go to QXDM as well as adb
++# LOC_DIAGIFACE_ENABLED must be enabled as well
++# 1=enable, 0=disable
++QXDM_LOG = 0
++
++# Intermediate position report, 1=enable, 0=disable
++INTERMEDIATE_POS=0
++
++# supl version 1.0
++SUPL_VER=0x20004
++
++# Emergency SUPL, 1=enable, 0=disable
++SUPL_ES=0
++
++#Choose PDN for Emergency SUPL
++#1 - Use emergency PDN
++#0 - Use regular SUPL PDN for Emergency SUPL
++USE_EMERGENCY_PDN_FOR_EMERGENCY_SUPL=0
++
++#SUPL_MODE is a bit mask set in config.xml per carrier by default.
++#If it is uncommented here, this value will overwrite the value from
++#config.xml.
++#MSA=0X2
++#MSB=0X1
++SUPL_MODE=3
++
++# GPS Capabilities bit mask
++# SCHEDULING = 0x01
++# MSB = 0x02
++# MSA = 0x04
++# ON_DEMAND_TIME = 0x10
++# default = ON_DEMAND_TIME | MSA | MSB | SCHEDULING
++CAPABILITIES=0x17
++
++# Accuracy threshold for intermediate positions
++# less accurate positions are ignored, 0 for passing all positions
++ACCURACY_THRES=70
++
++################################
++##### AGPS server settings #####
++################################
++
++# FOR SUPL SUPPORT, set the following
++# SUPL_HOST=supl.host.com or IP
++# SUPL_PORT=1234
++
++# FOR MO SUPL SUPPORT, set the following
++# MO_SUPL_HOST=supl.host.com or IP
++# MO_SUPL_PORT=1234
++
++# FOR C2K PDE SUPPORT, set the following
++# C2K_HOST=c2k.pde.com or IP
++# C2K_PORT=1234
++
++# Bitmask of slots that are available
++# for write/install to, where 1s indicate writable,
++# and the default value is 0 where no slots
++# are writable. For example, AGPS_CERT_WRITABLE_MASK
++# of b1000001010 makes 3 slots available
++# and the remaining 7 slots unwritable.
++#AGPS_CERT_WRITABLE_MASK=0
++
++####################################
++#  LTE Positioning Profile Settings
++####################################
++# LPP_PROFILE is a bit mask
++# 0: Enable RRLP on LTE(Default)
++# 0x1: LPP User Plane
++# 0x2: LPP Control Plane
++# 0x4: LPP User Plane for NR5G
++# 0x8: LPP Control Plane for NR5G
++LPP_PROFILE = 0xf
++
++####################################
++#Datum Type
++####################################
++# 0: WGS-84
++# 1: PZ-90
++DATUM_TYPE = 0
++
++################################
++# EXTRA SETTINGS
++################################
++# NMEA provider (1=Modem Processor, 0=Application Processor)
++NMEA_PROVIDER=0
++
++################################
++# NMEA TAG BLOCK GROUPING
++################################
++# NMEA tag block grouping is only applicable to GSA
++# Default is disabled
++# 0 - disabled
++# 1 - enabled
++NMEA_TAG_BLOCK_GROUPING_ENABLED = 0
++
++# Customized NMEA GGA fix quality that can be used to tell
++# whether SENSOR contributed to the fix.
++#
++# When this configuration item is not enabled (set to any value that is not 1),
++# GGA fix quality conforms to NMEA standard spec as below:
++# PPP/DGNSS/SBAS correction fix w/ or w/o sensor: 2
++# RTK fixed fix w/ or w/o sensor: 4
++# RTK float fix w/ or w/o sensor: 5
++# SPE fix w/ or w/o sensor: 1
++# Sensor dead reckoning fix: 6
++#
++# When this configuration is enabled (set to 1), GGA fix quality
++# will be output as below:
++# PPP fix w/o sensor: 59,                  w/ sensor: 69
++# DGNSS/SBAS correction fix w/o sensor: 2, w/ sensor: 62
++# RTK fixed fix w/o sensor: 4,             w/ sensor: 64
++# RTK float fix w/o sensor: 5,             w/ sensor: 65,
++# SPE fix w/o sensor: 1,               and w/ sensor: 61
++# Sensor dead reckoning fix: 6
++#
++# any value that is not 1 - disabled
++# 1 - enabled
++CUSTOM_NMEA_GGA_FIX_QUALITY_ENABLED = 0
++
++################################
++# NMEA Reporting Rate Config, valid only when NMEA_PROVIDER is set to "0"
++################################
++# NMEA Reporting Rate
++# Set it to "1HZ" for 1Hz NMEA Reporting
++# Set it to "NHZ" for NHz NMEA Reporting
++#Default : NHZ (overridden by position update rate if set to lower rates)
++NMEA_REPORT_RATE=NHZ
++
++# Mark if it is a SGLTE target (1=SGLTE, 0=nonSGLTE)
++SGLTE_TARGET=0
++
++##################################################
++# Select Positioning Protocol on A-GLONASS system
++##################################################
++# 0x1: RRC CPlane
++# 0x2: RRLP UPlane
++# 0x4: LLP Uplane
++A_GLONASS_POS_PROTOCOL_SELECT = 0xf
++
++##################################################
++# Select technology for LPPe Control Plane
++##################################################
++# 0x1: DBH for LPPe CP
++# 0x2: WLAN AP Measurements for LPPe CP
++# 0x4: SRN AP measurement for CP, Not Supported
++# 0x8: Sensor Barometer Measurement LPPe CP
++# 0x10: Allow LPPe during non-E911 session over CP
++# 0x20: Allow shipping the Civic Address to the server over CP
++LPPE_CP_TECHNOLOGY = 0
++
++##################################################
++# Select technology for LPPe User Plane
++##################################################
++# 0x1: DBH for LPPe UP
++# 0x2: WLAN AP Measurements for LPPe UP
++# 0x4: SRN AP measurement for CP, Not Supported
++# 0x8: Sensor Barometer Measurement LPPe UP
++# 0x10: Allow LPPe during non-E911 session over UP
++# 0x20: Allow shipping the Civic Address to the server over UP
++
++LPPE_UP_TECHNOLOGY = 0
++
++##################################################
++# AGPS_CONFIG_INJECT
++##################################################
++# enable/disable injection of AGPS configurations:
++#     SUPL_VER
++#     SUPL_HOST
++#     SUPL_PORT
++#     MO_SUPL_HOST
++#     MO_SUPL_PORT
++#     C2K_HOST
++#     C2K_PORT
++#     LPP_PROFILE
++#     A_GLONASS_POS_PROTOCOL_SELECT
++# 0: disable
++# 1: enable
++AGPS_CONFIG_INJECT = 1
++
++##################################################
++# GNSS settings for automotive use cases
++# Configurations in following section are
++# specific to automotive use cases, others
++# please do not change, keep the default values
++##################################################
++
++XTRA_TEST_ENABLED = 1
++XTRA_THROTTLE_ENABLED = 0
++XTRA_SYSTEM_TIME_INJECT = 1
++
++# AP Coarse Timestamp Uncertainty
++##################################################
++# default : 10
++# AP time stamp uncertainty, until GNSS receiver
++# is able to acquire better timing information
++AP_TIMESTAMP_UNCERTAINTY = 10
++
++#####################################
++# DR_SYNC Pulse Availability
++#####################################
++# 0 : DR_SYNC pulse not available (default)
++# 1 : DR_SYNC pulse available
++# This configuration enables the driver to make use
++# of PPS events generated by DR_SYNC pulse
++# Standard Linux PPS driver needs to be enabled
++DR_SYNC_ENABLED = 0
++
++#####################################
++# PPS Device name
++#####################################
++PPS_DEVICENAME = /dev/pps0
++
++#####################################
++# Ignore PPS at Startup and after long outage
++#####################################
++IGNORE_PPS_PULSE_COUNT = 1
++
++#####################################
++# Long GNSS RF outage in seconds
++#####################################
++GNSS_OUTAGE_DURATION = 10
++
++#####################################
++# Engine hub timer offset in msec
++#####################################
++ENGINEHUB_TIMER_OFFSET_MSEC = 200
++EHUB_AGGREGATOR_POSITION_AGE_MSEC = 1000
++
++#####################################
++# AP Clock Accuracy
++#####################################
++# Quality of APPS processor clock (in PPM).
++# Value specified is used for calculation of
++# APPS time stamp uncertainty
++AP_CLOCK_PPM = 100
++
++#####################################
++# MAX ms difference to detect missing pulse
++#####################################
++# Specifies time threshold in ms to validate any missing PPS pulses
++MISSING_PULSE_TIME_DELTA = 900
++
++#####################################
++# Propagation time uncertainty
++#####################################
++# This settings enables time uncertainty propagation
++# logic incase of missing PPS pulse
++PROPAGATION_TIME_UNCERTAINTY = 1
++
++#######################################
++#  APN / IP Type Configuration
++#  APN and IP Type to use for setting
++#  up WWAN call.
++#  Use below values for IP Type:
++#  v4 = 1
++#  v6 = 2
++#  v4v6 = 3
++#  Values for SUB_ID: 0 (DEFAULT), 1 or 2
++#######################################
++# INTERNET_APN = abc.xyz
++# INTERNET_IP_TYPE = 1
++# INTERNET_SUB_ID = 0
++# SUPL_APN = abc.xyz
++# SUPL_IP_TYPE = 1
++# SUPL_APN_SUB2 = abc.xyz
++# SUPL_IP_TYPE_SUB2 = 1
++
++#####################################
++# CID of Default profile
++#####################################
++# CID of Default profile to be used for data connection in case
++# we are not able to find the requested profile in the list for
++# data connection using QCMAP/LocNetIface.
++# default value : 1 - default profile for 3GPP
++CID_DEFAULT_PROFILE = 1
++
++#####################################
++# Set Roaming
++#####################################
++# This setting enables/disables
++# roaming (disable=0 or enable=1)
++# SET_ROAMING = 0
++
++#####################################
++# Modem type
++#####################################
++# This setting configures modem type
++# (external=0 or internal=1)
++# comment out the next line to vote
++# for the first modem in the list
++MODEM_TYPE = 1
++
++##################################################
++# CONSTRAINED TIME UNCERTAINTY MODE
++##################################################
++# 0 : disabled (default)
++# 1 : enabled
++# This setting enables GPS engine to keep its time
++# uncertainty below the specified constraint
++#CONSTRAINED_TIME_UNCERTAINTY_ENABLED = 0
++
++# If constrained time uncertainty mode is enabled,
++# this setting specifies the time uncertainty
++# threshold that gps engine need to maintain.
++# In unit of milli-seconds.
++# Default is 0.0 meaning that modem default value
++# of time uncertainty threshold will be used.
++#CONSTRAINED_TIME_UNCERTAINTY_THRESHOLD = 0.0
++
++# If constrained time uncertainty mode is enabled,
++# this setting specifies the power budget that
++# gps engine is allowed to spend to maintain the time
++# uncertainty.
++# Default is 0 meaning that GPS engine is not constained
++# by power budget and can spend as much power as needed.
++# In unit of 0.1 milli watt second.
++#CONSTRAINED_TIME_UNCERTAINTY_ENERGY_BUDGET = 0
++
++##################################################
++# POSITION ASSISTED CLOCK ESTIMATOR
++##################################################
++# 0 : disabled (default)
++# 1 : enabled
++# This setting enables GPS engine to estimate clock
++# bias and drift when the signal from at least 1
++# SV is available and the UEs position is known by
++# other position engines.
++#POSITION_ASSISTED_CLOCK_ESTIMATOR_ENABLED = 0
++
++#####################################
++
++# package names and NFW entities they control
++#####################################
++# Each entry below reperesnts an NFW client
++# and the package that controls it.
++# A package may control more than one NFW client,
++# but an NFW client is controlled by one package only
++#
++# In case multiple attribution app feature is not supported
++# all entries below should correspond to the same package name
++NFW_CLIENT_CP   = com.android.location.fused
++NFW_CLIENT_SUPL = com.android.location.fused
++NFW_CLIENT_IMS  = com.android.location.fused
++NFW_CLIENT_SIM  = com.android.location.fused
++NFW_CLIENT_MDT  = com.android.location.fused
++NFW_CLIENT_TLOC = com.android.location.fused
++NFW_CLIENT_RLOC = com.android.location.fused
++NFW_CLIENT_V2X  = com.android.location.fused
++NFW_CLIENT_R1   = com.android.location.fused
++NFW_CLIENT_R2   = com.android.location.fused
++NFW_CLIENT_R3   = com.android.location.fused
++
++#####################################
++# CP_MTLR_ES
++#####################################
++# CP MTLR ES, 1=enable, 0=disable
++CP_MTLR_ES=0
++
++##################################################
++# GNSS_DEPLOYMENT
++##################################################
++# 0 : Enable QTI GNSS (default)
++# 1 : Enable QCSR SS5
++# 2 : Enable PDS API
++# 3 : Enable GNSS from attached MDM to support IVI (In-Vehicle Infotainment)
++# This setting is used to select between QTI GNSS,
++# QCSR SS5 hardware receiver, PDS API and
++# QTI GNSS from externally attached MDM.
++# By default QTI GNSS receiver is enabled.
++# GNSS_DEPLOYMENT = 0
++
++##################################################
++## LOG BUFFER CONFIGURATION
++##################################################
++#LOG_BUFFER_ENABLED, 1=enable, 0=disable
++#*_LEVEL_TIME_DEPTH, maximum time depth of level *
++#in log buffer, unit is second
++#*_LEVEL_MAX_CAPACITY, maximum numbers of level *
++#log print sentences in log buffer
++LOG_BUFFER_ENABLED = 0
++E_LEVEL_TIME_DEPTH = 600
++E_LEVEL_MAX_CAPACITY = 50
++W_LEVEL_TIME_DEPTH = 500
++W_LEVEL_MAX_CAPACITY = 100
++I_LEVEL_TIME_DEPTH = 400
++I_LEVEL_MAX_CAPACITY = 200
++D_LEVEL_TIME_DEPTH = 30
++D_LEVEL_MAX_CAPACITY = 300
++V_LEVEL_TIME_DEPTH = 200
++V_LEVEL_MAX_CAPACITY = 400
++
++##################################################
++# Allow buffer diag log packets when diag memory allocation
++# fails during boot up time.
++##################################################
++BUFFER_DIAG_LOGGING = 1
++
++##################################################
++# LOC_DIAGIFACE_ENABLED
++##################################################
++# Enable or disable loading of loc diag interface
++# by modules using it.
++# 1=enable, 0=disable
++LOC_DIAGIFACE_ENABLED = 1
++
++#######################################
++#  NTRIP CLIENT LIBRARY NAME
++#######################################
++# NTRIP_CLIENT_LIB_NAME =
++
++##################################################
++# Correction Data Framework settings
++# Default values:
++# CDFW_SOURCE_PRIORITY_1 = INTERNAL_1 RTCM
++# CDFW_INJECT_DATA_INTERVAL = 600000 //10 mins
++# CDFW_RTCM_MESSAGE_INTERVAL = 1000  //1 second
++#
++# If multiple sources coexist on a PL,
++# the prorioty sequence can be set by the integer number.
++# PRIORITY_1 is higher than PRIORITY_2, for example,
++# CDFW_SOURCE_PRIORITY_1 = INTERNAL_1 RTCM
++# CDFW_SOURCE_PRIORITY_2 = CV2X RTCM
++##################################################
++
++##################################################
++# RF LOSS
++# The loss in 0.1 dbHz from the C/N0 at the antenna port
++# These values must be configured by OEM if not
++# supported in QMI LOC message
++# There is one entry for each signal type
++##################################################
++RF_LOSS_GPS = 0
++RF_LOSS_GPS_L5 = 0
++RF_LOSS_GLO_LEFT = 0
++RF_LOSS_GLO_CENTER = 0
++RF_LOSS_GLO_RIGHT = 0
++RF_LOSS_BDS = 0
++RF_LOSS_BDS_B2A = 0
++RF_LOSS_GAL = 0
++RF_LOSS_GAL_E5 = 0
++RF_LOSS_NAVIC = 0
+diff --git a/configs/properties/system.prop b/configs/properties/system.prop
+index ba45093..24754c9 100644
+--- a/configs/properties/system.prop
++++ b/configs/properties/system.prop
+@@ -10,6 +10,7 @@ debug.sf.disable_backpressure=1
+ # Media
+ media.aac_51_output_enabled=true
+ media.settings.xml=/vendor/etc/media_profiles_pineapple.xml
++ro.audio.stereo_spatialization_enabled=true
+ 
+ # NFC
+ ro.nfc.port=I2C
+diff --git a/configs/vintf/manifest_pineapple.xml b/configs/vintf/manifest_pineapple.xml
+index 965e329..0f2fcde 100644
+--- a/configs/vintf/manifest_pineapple.xml
++++ b/configs/vintf/manifest_pineapple.xml
+@@ -18,6 +18,11 @@
+         <name>android.hardware.gatekeeper</name>
+         <fqname>IGatekeeper/default</fqname>
+     </hal>
++    <hal format="aidl">
++        <name>android.hardware.gnss</name>
++        <version>3</version>
++        <fqname>IGnss/default</fqname>
++    </hal>
+     <hal format="aidl">
+         <name>android.hardware.nfc</name>
+         <fqname>INfc/default</fqname>
+diff --git a/overlay/CarrierConfigXiaomi/res/xml/vendor.xml b/overlay/CarrierConfigXiaomi/res/xml/vendor.xml
+index 29ee0e4..9c67282 100644
+--- a/overlay/CarrierConfigXiaomi/res/xml/vendor.xml
++++ b/overlay/CarrierConfigXiaomi/res/xml/vendor.xml
+@@ -40,7 +40,7 @@
+         <boolean name="carrier_call_composer_supported_bool" value="false" />
+         <boolean name="carrier_allow_transfer_ims_call_bool" value="true" />
+         <long name="carrier_data_call_apn_retry_after_disconnect_long" value="100" />
+-        <string name="gps.nfw_proxy_apps">com.example.android.locationattribution</string>
++        <string name="gps.nfw_proxy_apps">com.android.location.fused</string>
+         <boolean name="carrier_cross_sim_ims_available_bool" value="true" />
+         <boolean name="carrier_b2c_enriched_calling_supported_bool" value="false" />
+         <boolean name="carrier_call_progress_notification" value="true" />
+diff --git a/overlay/FrameworksResXiaomi/res/values/config.xml b/overlay/FrameworksResXiaomi/res/values/config.xml
+index ca318a9..fd97290 100644
+--- a/overlay/FrameworksResXiaomi/res/values/config.xml
++++ b/overlay/FrameworksResXiaomi/res/values/config.xml
+@@ -96,10 +96,19 @@
+              nr5gc : nr5gcSupportedRelease
+              eutran5gc : eutran5gcSupportedRelease
+     -->
++    <!-- Non-framework (SUPL/LPP/CP) GNSS location attribution proxy package -->
++    <string-array name="config_gnssParameters" translatable="false">
++        <item>NFW_PROXY_APPS=com.android.location.fused</item>
++    </string-array>
++
+     <string-array name="config_telephonyEuiccDeviceCapabilities">
+         <item>gsm,8</item>
+         <item>utran,9</item>
+         <item>eutran,15</item>
++        <item>nfc,1</item>
++        <item>nrepc,16</item>
++        <item>nr5gc,16</item>
++        <item>eutran5gc,16</item>
+     </string-array>
+ 
+     <!-- Flag indicating whether we should enable the adaptive sleep.-->
+diff --git a/overlay/WifiResTarget/AndroidManifest.xml b/overlay/WifiResTarget/AndroidManifest.xml
+index 99c1b08..b5af837 100644
+--- a/overlay/WifiResTarget/AndroidManifest.xml
++++ b/overlay/WifiResTarget/AndroidManifest.xml
+@@ -8,7 +8,7 @@
+ 
+     <overlay
+         android:isStatic="true"
+-        android:priority="500"
++        android:priority="400"
+         android:targetName="WifiCustomization"
+         android:targetPackage="com.android.wifi.resources"/>
+ </manifest>
+\ No newline at end of file
+diff --git a/overlay/WifiResTarget/res/values/bools.xml b/overlay/WifiResTarget/res/values/bools.xml
+index bbacd57..fb7ed26 100644
+--- a/overlay/WifiResTarget/res/values/bools.xml
++++ b/overlay/WifiResTarget/res/values/bools.xml
+@@ -3,5 +3,5 @@
+     <bool name="config_wifiBridgedSoftApSupported">false</bool>
+     <bool name="config_wifiMultiStaLocalOnlyConcurrencyEnabled">false</bool>
+     <bool name="config_wifiMultiStaRestrictedConcurrencyEnabled">false</bool>
+-    <bool name="config_wifiSoftapIeee80211beSupported">false</bool>
++    <bool name="config_wifiSoftapIeee80211beSupported">true</bool>
+ </resources>
+diff --git a/overlay/WifiResTarget_spf/res/values/bools.xml b/overlay/WifiResTarget_spf/res/values/bools.xml
+index c291d13..3320a22 100644
+--- a/overlay/WifiResTarget_spf/res/values/bools.xml
++++ b/overlay/WifiResTarget_spf/res/values/bools.xml
+@@ -21,6 +21,7 @@
+     <bool name="config_wifiSoftapHeSuBeamformeeSupported">true</bool>
+     <bool name="config_wifiSoftapHeSuBeamformerSupported">true</bool>
+     <bool name="config_wifiSoftapIeee80211axSupported">true</bool>
++    <bool name="config_wifiSoftapIeee80211beSupported">true</bool>
+     <bool name="config_wifi_background_scan_support">true</bool>
+     <bool name="config_wifi_framework_enable_quick_connect">true</bool>
+     <bool name="config_wifi_softap_acs_supported">true</bool>
+diff --git a/sepolicy/vendor/hal_misc_fixes.te b/sepolicy/vendor/hal_misc_fixes.te
+index 0759927..e131396 100644
+--- a/sepolicy/vendor/hal_misc_fixes.te
++++ b/sepolicy/vendor/hal_misc_fixes.te
+@@ -1,4 +1,7 @@
+ r_dir_file(vendor_wcnss_service, vendor_mac_vendor_data_file)
++get_prop(vendor_hal_gnss_qti, vendor_pd_locater_dbg_prop)
++get_prop(vendor_hal_gnss_qti, vendor_qc_aon_prop)
+ get_prop(vendor_hal_gnss_qti, vendor_sensors_prop)
++dontaudit vendor_hal_gnss_qti default_prop:file read;
+ get_prop(rild, vendor_pd_locater_dbg_prop)
+ dontaudit rild default_prop:file read;
+-- 
+2.56.1
+
