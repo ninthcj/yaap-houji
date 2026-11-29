@@ -1,7 +1,7 @@
 # YAAP (`houji`) 用户态与 SELinux 跨代 GKI LTS 适配手册
 
 > **核心定位**：记录 Android 用户态（SEPolicy、`ueventd`、`init` 模块加载器、AVB 校验链）在升级新代际 GKI LTS 内核时必查的耦合点，与内核仓 `SM8650-houji/docs/GKI_LTS_MIGRATION_GUIDE.md` 配套使用。  
-> **基本原则**：永远以当前已跑通的 `6.18` 兼容态（`yaap-17` 补丁栈）为 `N-1` 基线向下一代演进，严禁退回出厂 `6.1` 基线重算。
+> **基本原则**：1) 永远以当前已跑通的 `6.18` 兼容态（`yaap-17` 补丁栈）为 `N-1` 基线向下一代演进，严禁退回出厂 `6.1` 基线重算；2) **每次大版本升级，除物理硬件/零售固件真实不支持外，所有新代旗舰与新版 Android/GKI 能开启的特性必须全链路打通并在 `verify-release.py` 落锁防回退**（特别严查闭源 `vendor/bin/init.*.post_boot*.sh` 对新内核特性的旧式覆写）。
 
 ---
 
