@@ -1,13 +1,13 @@
-From bc3eaa5f23c8e9acca1b6e67e12a17b8a0f3540f Mon Sep 17 00:00:00 2001
+From 5cb9025024545081e783e25e02b000376b83473b Mon Sep 17 00:00:00 2001
 From: ninthcj <327845320+ninthcj@users.noreply.github.com>
 Date: Wed, 25 Nov 2026 13:51:38 -0400
-Subject: [PATCH 10/11] houji: enable real-time Gaussian blur and 10W Wireless
+Subject: [PATCH 09/10] houji: enable real-time Gaussian blur and 10W Wireless
  PowerShare
 
 ---
  device.mk     | 5 +++++
- yaap_houji.mk | 3 +++
- 2 files changed, 8 insertions(+)
+ yaap_houji.mk | 5 +++++
+ 2 files changed, 10 insertions(+)
 
 diff --git a/device.mk b/device.mk
 index b72d59a..226bce0 100644
@@ -26,7 +26,7 @@ index b72d59a..226bce0 100644
  PRODUCT_PACKAGES += \
      OpenEUICC \
 diff --git a/yaap_houji.mk b/yaap_houji.mk
-index a6be470..165c5ea 100644
+index 8b9f939..d35064a 100644
 --- a/yaap_houji.mk
 +++ b/yaap_houji.mk
 @@ -11,6 +11,9 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
@@ -39,6 +39,12 @@ index a6be470..165c5ea 100644
  # Inherit some common YAAP stuff.
  $(call inherit-product, vendor/yaap/config/common_full_phone.mk)
  
+@@ -21,3 +24,5 @@ PRODUCT_BRAND := Xiaomi
+ PRODUCT_MODEL := Xiaomi 14
+ 
+ PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := true
++
++PRODUCT_GMS_CLIENTID_BASE := android-xiaomi
 -- 
 2.56.1
 

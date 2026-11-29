@@ -1,7 +1,7 @@
-From 0fcae6099e916d2b545f13213e95853f5a7b186f Mon Sep 17 00:00:00 2001
+From 9de1098811408ec7b9300f74b9225f3212618900 Mon Sep 17 00:00:00 2001
 From: ninthcj <327845320+ninthcj@users.noreply.github.com>
 Date: Fri, 27 Nov 2026 04:00:49 -0400
-Subject: [PATCH 11/11] houji: integrate staged pure GKI 2.0 6.12
+Subject: [PATCH 10/10] houji: integrate staged pure GKI 2.0 6.12
  kernel/DT/DLKM bundle and align official Vanilla apps
 
 ---
