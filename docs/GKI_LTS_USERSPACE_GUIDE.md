@@ -5,7 +5,7 @@
 
 ---
 
-## 一、每次升级新 GKI LTS 必查的 4 道用户态契约
+## 一、每次升级新 GKI LTS 必查的 6 道用户态契约
 
 ### 1. 主线 SELinux 新增 Hook 与 `classmap.h` 权限词对账
 新内核编译进机前，先在内核 `common` 仓跑：
@@ -35,3 +35,16 @@ git diff <prev_lts>..<new_lts> -- security/selinux/hooks.c security/selinux/incl
 - 本仓 OTA 仅交付 14 个纯 OS 分区，不捆绑任何基带/固件分区。
 - `vbmeta.img` 对 `boot`、`dtbo`、`recovery`、`vbmeta_system`、`vendor_boot` 采用**链式公钥委托**（`--chain_partition`），而对 `init_boot`、`odm`、`vendor`、`vendor_dlkm` 采用**内嵌哈希描述符**（`--include_descriptors_from_image`）。
 - 因此：任何时候修改 `sepolicy/vendor`、`file_contexts` 或 `ueventd.rc` 重编 `odm.img` / `vendor.img` 后，**必须同步重生成 `target-files` / OTA，并在配套内核仓 `SM8650-houji` 基于新 `target-files` 重新组装 `vbmeta.img`**，保证两边哈希描述符字节级对齐。
+
+### 5. Android 17+ `Rust Binder` (`binder.impl=rust`) 早启加载契约
+- **时序铁律**：在 GKI `6.18+`（`drivers/android/binder_pick.c`）中，`rust_binder.ko` **必须在 `on init` 挂载 `/dev/binderfs` 之前完成加载**；一旦 `binderfs` 先挂载，内核就会永久锁定回退至 C Binder 并打印 `Using C Binder even though binder.impl=rust is set.`。
+- **双仓协同机制**：
+  1. `sm8650-common` `BoardConfigCommon.mk`（`0011`）在 `BOARD_KERNEL_CMDLINE` 传入 `binder.impl=rust`（在 `6.12` 内核上被静默忽略，天然向后兼容）；
+  2. AOSP `kcmdlinemodprobe.rc` 在 `on early-init`（早于 `on init`）阻塞执行 `/system/bin/kcmdlinemodprobe`，通过 `Modprobe({"/system/lib/modules"}, "modules.load").LoadWithAliases("rust_binder.ko")` 加载模块；
+  3. **关键路径坑**：`libmodprobe` 不会自动拼接 `/<utsrelease>` 子目录，因此配套 `6.18` `system_dlkm.img` 必须在 `/system_dlkm/lib/modules/` 顶层同步提供带 `<release>/` 前缀的 `modules.dep` / `modules.alias` 索引，且内核 `sched-walt` 需注册 `android_vh_rust_binder_{set,restore}_priority` 钩子以保持 UI 线程低延迟优先级继承。
+
+### 6. 多尺寸透明大页 `mTHP`（ARM64 64KB Contiguous-PTE）与旧版 `post_boot.sh` 覆写闭环
+- **历史包袱根因**：小米出厂 `6.1` 时代的闭源脚本 `/vendor/bin/init.kernel.post_boot.sh` 与 `init.kernel.post_boot-pineapple_default_2_3_2_1.sh` 会在开机末期强写 `echo never > /sys/kernel/mm/transparent_hugepage/enabled` 与 `hugepages-64kB/enabled`，完成后再置位 `setprop vendor.post_boot.parsed 1`。若在 `on boot` 或 `on early-boot` 配置 `mTHP`，会被 `post_boot.sh` 随后静默覆盖回 `[never]`！
+- **本仓解法**（`patches/device_xiaomi_sm8650-common/0011` + `verify-release.py` `vendor_mthp_64k_policy_and_sepolicy` 门禁）：
+  1. 在 `init.xiaomi.rc` 的 `on property:vendor.post_boot.parsed=1` 触发器中（严格晚于 `post_boot.sh`）设置：`defrag = never`、`khugepaged/defrag = 0`、`enabled = madvise`、`hugepages-{16,32,2048}kB/enabled = madvise`、以及 **`hugepages-64kB/enabled = always`**（对应 ARM64 4K 页表下 16 页合并单条硬件 `PTE_CONT` TLB 项，且在 `defrag=never` 下无碎片阻塞、零 fallback 开销）；
+  2. 在 `sepolicy/vendor/vendor_init.te` 显式授予 `allow vendor_init sysfs_transparent_hugepage:dir r_dir_perms;` 与 `allow vendor_init sysfs_transparent_hugepage:file rw_file_perms;`。

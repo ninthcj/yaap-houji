@@ -44,6 +44,7 @@ REQUIRED_CHECKS = (
     "qti_netlink_xperm_sepolicy_rules",
     "camera_sphal_odm_file_contexts",
     "kernel_firmware_load_and_odm_firmware_sepolicy",
+    "vendor_mthp_64k_policy_and_sepolicy",
     "atfwd_seccomp_allows_lseek",
     "readonly_partitions_use_erofs",
     "userspace_dead_daemons_pruned",

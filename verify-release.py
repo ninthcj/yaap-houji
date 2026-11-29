@@ -162,6 +162,7 @@ VENDOR_BOOTCTRL_VINTF_TF_PATH = "VENDOR/etc/vintf/manifest/boot-service.qti.xml"
 VENDOR_SEPOLICY_CIL_TF_PATH = "VENDOR/etc/selinux/vendor_sepolicy.cil"
 VENDOR_FILE_CONTEXTS_TF_PATH = "VENDOR/etc/selinux/vendor_file_contexts"
 VENDOR_UEVENTD_RC_TF_PATH = "VENDOR/etc/ueventd.rc"
+VENDOR_INIT_XIAOMI_RC_TF_PATH = "VENDOR/etc/init/hw/init.xiaomi.rc"
 VENDOR_ATFWD_SECCOMP_TF_PATH = "VENDOR/etc/seccomp_policy/atfwd@2.0.policy"
 VENDOR_HEALTH_VINTF_TF_PATH = "VENDOR/etc/vintf/manifest/android.hardware.health-service.xiaomi.xml"
 VENDOR_POWERSHARE_VINTF_TF_PATH = "VENDOR/etc/vintf/manifest/vendor.lineage.powershare-service.default.xml"
@@ -185,7 +186,7 @@ EXTRA_EXTRACTED = {
     OTA_CERTS_APK_PATH, INIT_TARGET_FILES_PATH, EUICC_JNI, RECOVERY_TF_BINARY_PATH,
     VENDOR_BOOTCTRL_TF_PATH, VENDOR_BOOTCTRL_RC_TF_PATH, VENDOR_BOOTCTRL_VINTF_TF_PATH,
     VENDOR_SEPOLICY_CIL_TF_PATH, VENDOR_FILE_CONTEXTS_TF_PATH, VENDOR_UEVENTD_RC_TF_PATH,
-    VENDOR_ATFWD_SECCOMP_TF_PATH,
+    VENDOR_INIT_XIAOMI_RC_TF_PATH, VENDOR_ATFWD_SECCOMP_TF_PATH,
     VENDOR_HEALTH_VINTF_TF_PATH, VENDOR_POWERSHARE_VINTF_TF_PATH,
 }
 LOCAL_PORT_PROJECTS = {"device/xiaomi/houji", "device/xiaomi/sm8650-common", "hardware/xiaomi",
@@ -840,6 +841,19 @@ def check_sepolicy(report, tools, tf):
         odm_firmware_file_contexts=odm_fw_fc_ok,
         missing_firmware_load_cil=missing_fw_cil,
         ueventd_odm_firmware_dir=ueventd_fw_ok,
+    )
+    init_xiaomi_path = tf.path(VENDOR_INIT_XIAOMI_RC_TF_PATH)
+    init_xiaomi_txt = init_xiaomi_path.read_text() if init_xiaomi_path.is_file() else ""
+    mthp_rc_ok = (
+        "write /sys/kernel/mm/transparent_hugepage/defrag never" in init_xiaomi_txt
+        and "write /sys/kernel/mm/transparent_hugepage/hugepages-64kB/enabled always" in init_xiaomi_txt
+    )
+    mthp_cil_ok = bool(re.search(r"\(allow vendor_init(?:_\d+)? sysfs_transparent_hugepage(?:_\d+)? \(file \([^)]*\bwrite\b", cil))
+    report.add(
+        "vendor_mthp_64k_policy_and_sepolicy",
+        mthp_rc_ok and mthp_cil_ok,
+        init_xiaomi_mthp_64k=mthp_rc_ok,
+        vendor_init_thp_sepolicy=mthp_cil_ok,
     )
     atfwd_path = tf.path(VENDOR_ATFWD_SECCOMP_TF_PATH)
     atfwd_lines = {l.strip() for l in atfwd_path.read_text().splitlines()} if atfwd_path.is_file() else set()

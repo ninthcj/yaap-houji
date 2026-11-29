@@ -1,0 +1,63 @@
+From 5439a6525b28cb85c853b8dcc5569e6cf72c6f6d Mon Sep 17 00:00:00 2001
+From: ninthcj <327845320+ninthcj@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 08:56:50 -0400
+Subject: [PATCH] sm8650-common: enable Rust Binder and ARM64 64kB
+ Contiguous-PTE mTHP
+
+- Pass binder.impl=rust on BOARD_KERNEL_CMDLINE so GKI 6.18 early-init kcmdlinemodprobe switches binderfs to memory-safe Rust Binder (harmlessly ignored on 6.12).
+- Configure ARM64 64kB Contiguous-PTE mTHP (hugepages-64kB=always, 16kB/32kB/2048kB/enabled=madvise, defrag=never, khugepaged/defrag=0) on vendor.post_boot.parsed=1 after legacy post_boot.sh finishes, and grant vendor_init rw access to sysfs_transparent_hugepage.
+---
+ BoardConfigCommon.mk           |  1 +
+ rootdir/etc/init.xiaomi.rc     | 10 ++++++++++
+ sepolicy/vendor/vendor_init.te |  5 +++++
+ 3 files changed, 16 insertions(+)
+
+diff --git a/BoardConfigCommon.mk b/BoardConfigCommon.mk
+index 71ad590..8eec1b4 100644
+--- a/BoardConfigCommon.mk
++++ b/BoardConfigCommon.mk
+@@ -84,6 +84,7 @@ BOARD_KERNEL_CMDLINE := \
+     video=vfb:640x400,bpp=32,memsize=3072000 \
+     disable_dma32=on \
+     android_arch_task_struct_size=512 \
++    binder.impl=rust \
+     console=ramoops \
+     panic=5 \
+     qcom_scm.download_mode=0 \
+diff --git a/rootdir/etc/init.xiaomi.rc b/rootdir/etc/init.xiaomi.rc
+index ed6e56f..64b1a13 100644
+--- a/rootdir/etc/init.xiaomi.rc
++++ b/rootdir/etc/init.xiaomi.rc
+@@ -72,6 +72,16 @@ on property:vendor.post_boot.parsed=1
+     # Set default thermal profile
+     write /sys/class/thermal/thermal_message/sconfig 0
+ 
++    # Enable ARM64 64kB Contiguous-PTE mTHP (16x4kB TLB coalescing) with zero fault-compaction
++    # stalls after legacy 6.1-era post_boot.sh finishes and sets vendor.post_boot.parsed=1.
++    write /sys/kernel/mm/transparent_hugepage/defrag never
++    write /sys/kernel/mm/transparent_hugepage/khugepaged/defrag 0
++    write /sys/kernel/mm/transparent_hugepage/enabled madvise
++    write /sys/kernel/mm/transparent_hugepage/hugepages-2048kB/enabled madvise
++    write /sys/kernel/mm/transparent_hugepage/hugepages-32kB/enabled madvise
++    write /sys/kernel/mm/transparent_hugepage/hugepages-16kB/enabled madvise
++    write /sys/kernel/mm/transparent_hugepage/hugepages-64kB/enabled always
++
+ # Mask orphaned HyperOS touch-telemetry oneshot declared in odm touchfeature rc
+ service toucheventcheck /system/bin/true
+     override
+diff --git a/sepolicy/vendor/vendor_init.te b/sepolicy/vendor/vendor_init.te
+index 57125f4..c28be73 100644
+--- a/sepolicy/vendor/vendor_init.te
++++ b/sepolicy/vendor/vendor_init.te
+@@ -2,3 +2,8 @@ set_prop(vendor_init, vendor_nfc_mi_prop)
+ set_prop(vendor_init, vendor_thermal_normal_prop)
+ set_prop(vendor_init, vendor_touchfeature_prop)
+ set_prop(vendor_init, vendor_fp_prop)
++
++# Allow vendor_init (on property:vendor.post_boot.parsed=1 in init.xiaomi.rc)
++# to configure ARM64 64kB Contiguous-PTE mTHP after post_boot.sh completes.
++allow vendor_init sysfs_transparent_hugepage:dir r_dir_perms;
++allow vendor_init sysfs_transparent_hugepage:file rw_file_perms;
+-- 
+2.56.1
+
