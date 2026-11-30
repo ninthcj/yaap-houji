@@ -1,0 +1,153 @@
+From efa6ca31da66f22c0bb62f5ec26c9a78bb0cb07a Mon Sep 17 00:00:00 2001
+From: ninthcj <327845320+ninthcj@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 11:31:41 -0400
+Subject: [PATCH] sm8650-common: tune BBR/FQ, ZRAM LZ4, MGLRU min_ttl_ms and
+ UFS/dm I/O
+
+---
+ common.mk                                |  1 +
+ rootdir/Android.bp                       |  6 ++++++
+ rootdir/bin/init.xiaomi.io_tune.sh       |  5 +++++
+ rootdir/etc/init.xiaomi.rc               | 16 ++++++++++++++++
+ sepolicy/vendor/file.te                  |  1 +
+ sepolicy/vendor/file_contexts            |  1 +
+ sepolicy/vendor/genfs_contexts           |  9 +++++++++
+ sepolicy/vendor/vendor_init.te           |  2 ++
+ sepolicy/vendor/vendor_qti_init_shell.te |  2 ++
+ 9 files changed, 43 insertions(+)
+ create mode 100755 rootdir/bin/init.xiaomi.io_tune.sh
+ create mode 100644 sepolicy/vendor/vendor_qti_init_shell.te
+
+diff --git a/common.mk b/common.mk
+index a6f0a42..229175e 100644
+--- a/common.mk
++++ b/common.mk
+@@ -336,6 +336,7 @@ PRODUCT_PACKAGES += \
+     fstab.qcom \
+     init.recovery.qcom.rc \
+     init.target.rc \
++    init.xiaomi.io_tune.sh \
+     init.xiaomi.rc \
+     ueventd.qcom.rc
+ 
+diff --git a/rootdir/Android.bp b/rootdir/Android.bp
+index 9987b88..ab250da 100644
+--- a/rootdir/Android.bp
++++ b/rootdir/Android.bp
+@@ -31,6 +31,12 @@ prebuilt_etc {
+     vendor: true,
+ }
+ 
++sh_binary {
++    name: "init.xiaomi.io_tune.sh",
++    src: "bin/init.xiaomi.io_tune.sh",
++    vendor: true,
++}
++
+ prebuilt_etc {
+     name: "ueventd.qcom.rc",
+     filename: "ueventd.rc",
+diff --git a/rootdir/bin/init.xiaomi.io_tune.sh b/rootdir/bin/init.xiaomi.io_tune.sh
+new file mode 100755
+index 0000000..2ccd907
+--- /dev/null
++++ b/rootdir/bin/init.xiaomi.io_tune.sh
+@@ -0,0 +1,5 @@
++#!/vendor/bin/sh
++for q in /sys/block/sd*/queue /sys/block/dm-*/queue; do
++    [ -w "$q/read_ahead_kb" ] && echo 128 > "$q/read_ahead_kb"
++    [ -w "$q/iostats" ] && echo 0 > "$q/iostats"
++done
+diff --git a/rootdir/etc/init.xiaomi.rc b/rootdir/etc/init.xiaomi.rc
+index 64b1a13..a4833c6 100644
+--- a/rootdir/etc/init.xiaomi.rc
++++ b/rootdir/etc/init.xiaomi.rc
+@@ -3,6 +3,8 @@ on early-boot
+     chmod 0664 /sys/bus/platform/devices/soc:xiaomi_fingerprint/fingerdown
+ 
+ on boot
++    write /sys/block/zram0/comp_algorithm lz4
++
+     # Xiaomi PMIC PowerShare, hardware bypass charging, and battery SOH
+     chown system system /sys/class/qcom-battery/reverse_chg_mode
+     chmod 0664 /sys/class/qcom-battery/reverse_chg_mode
+@@ -82,6 +84,20 @@ on property:vendor.post_boot.parsed=1
+     write /sys/kernel/mm/transparent_hugepage/hugepages-16kB/enabled madvise
+     write /sys/kernel/mm/transparent_hugepage/hugepages-64kB/enabled always
+ 
++    write /proc/sys/net/core/default_qdisc fq
++    write /proc/sys/net/ipv4/tcp_congestion_control bbr
++    write /proc/sys/net/ipv4/tcp_fastopen 3
++    write /proc/sys/vm/page-cluster 0
++    write /sys/kernel/mm/lru_gen/min_ttl_ms 1000
++    start vendor.xiaomi-io-tune
++
++service vendor.xiaomi-io-tune /vendor/bin/init.xiaomi.io_tune.sh
++    class main
++    user root
++    group root
++    disabled
++    oneshot
++
+ # Mask orphaned HyperOS touch-telemetry oneshot declared in odm touchfeature rc
+ service toucheventcheck /system/bin/true
+     override
+diff --git a/sepolicy/vendor/file.te b/sepolicy/vendor/file.te
+index 6903979..845f53a 100644
+--- a/sepolicy/vendor/file.te
++++ b/sepolicy/vendor/file.te
+@@ -40,6 +40,7 @@ type touchreport_data_file, data_file_type, file_type;
+ 
+ # UFS
+ type ufs_sysfs, fs_type, sysfs_type;
++type vendor_sysfs_lru_gen, fs_type, sysfs_type;
+ 
+ # Wifi
+ type vendor_mac_vendor_data_file, data_file_type, file_type, mlstrustedobject;
+diff --git a/sepolicy/vendor/file_contexts b/sepolicy/vendor/file_contexts
+index 7e425d9..ec3d879 100644
+--- a/sepolicy/vendor/file_contexts
++++ b/sepolicy/vendor/file_contexts
+@@ -112,3 +112,4 @@
+ # Xiaomi thermal daemon
+ /(vendor|system/vendor)/bin/mi_thermald     u:object_r:mi_thermald_exec:s0
+ /data/vendor/thermal(/.*)?                  u:object_r:vendor_thermal_data_file:s0
++/(vendor|system/vendor)/bin/init\.xiaomi\.io_tune\.sh u:object_r:vendor_qti_init_shell_exec:s0
+diff --git a/sepolicy/vendor/genfs_contexts b/sepolicy/vendor/genfs_contexts
+index c43f116..92cfcab 100644
+--- a/sepolicy/vendor/genfs_contexts
++++ b/sepolicy/vendor/genfs_contexts
+@@ -38,3 +38,12 @@ genfscon sysfs "/devices/platform/soc/soc:fingerprint_goodix/wakeup"
+ genfscon sysfs "/devices/platform/soc/soc:jingshang_mdm/wakeup"                                   u:object_r:sysfs_wakeup:s0
+ genfscon sysfs "/devices/platform/soc/soc:xiaomi_wifi_gpio/wakeup"                                u:object_r:sysfs_wakeup:s0
+ genfscon sysfs "/devices/platform/synaptics_tcm.0/wakeup"                                         u:object_r:sysfs_wakeup:s0
++
++# MGLRU & UFS queue iostats
++genfscon sysfs /kernel/mm/lru_gen/min_ttl_ms                                                                 u:object_r:vendor_sysfs_lru_gen:s0
++genfscon sysfs /devices/platform/soc/1d84000.ufshc/host0/target0:0:0/0:0:0:0/block/sda/queue/iostats         u:object_r:vendor_sysfs_sd:s0
++genfscon sysfs /devices/platform/soc/1d84000.ufshc/host0/target0:0:0/0:0:0:1/block/sdb/queue/iostats         u:object_r:vendor_sysfs_sd:s0
++genfscon sysfs /devices/platform/soc/1d84000.ufshc/host0/target0:0:0/0:0:0:2/block/sdc/queue/iostats         u:object_r:vendor_sysfs_sd:s0
++genfscon sysfs /devices/platform/soc/1d84000.ufshc/host0/target0:0:0/0:0:0:3/block/sdd/queue/iostats         u:object_r:vendor_sysfs_sd:s0
++genfscon sysfs /devices/platform/soc/1d84000.ufshc/host0/target0:0:0/0:0:0:4/block/sde/queue/iostats         u:object_r:vendor_sysfs_sd:s0
++genfscon sysfs /devices/platform/soc/1d84000.ufshc/host0/target0:0:0/0:0:0:5/block/sdf/queue/iostats         u:object_r:vendor_sysfs_sd:s0
+diff --git a/sepolicy/vendor/vendor_init.te b/sepolicy/vendor/vendor_init.te
+index c28be73..0ba5349 100644
+--- a/sepolicy/vendor/vendor_init.te
++++ b/sepolicy/vendor/vendor_init.te
+@@ -7,3 +7,5 @@ set_prop(vendor_init, vendor_fp_prop)
+ # to configure ARM64 64kB Contiguous-PTE mTHP after post_boot.sh completes.
+ allow vendor_init sysfs_transparent_hugepage:dir r_dir_perms;
+ allow vendor_init sysfs_transparent_hugepage:file rw_file_perms;
++allow vendor_init sysfs_zram:file rw_file_perms;
++allow vendor_init vendor_sysfs_lru_gen:file rw_file_perms;
+diff --git a/sepolicy/vendor/vendor_qti_init_shell.te b/sepolicy/vendor/vendor_qti_init_shell.te
+new file mode 100644
+index 0000000..4551f5f
+--- /dev/null
++++ b/sepolicy/vendor/vendor_qti_init_shell.te
+@@ -0,0 +1,2 @@
++allow vendor_qti_init_shell sysfs_dm:dir r_dir_perms;
++allow vendor_qti_init_shell sysfs_dm:file rw_file_perms;
+-- 
+2.56.1
+
