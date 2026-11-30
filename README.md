@@ -49,6 +49,12 @@ python3 ../verify-preflight.py . > ../preflight/SYNCED_SOURCE_VERIFICATION.json
 
 ### 3. Build, audit & package YAAP 17
 
+To bundle the latest verified Pure GKI 2.0 `6.18` kernel directly into the single OTA package (eliminating two-step kernel flashing), stage it before building:
+
+```bash
+python3 stage-gki-kernel.py --kernel-repo ../SM8650-houji
+```
+
 Symlink `../../keys/*` into `yaap/vendor/yaap/signing/keys/` (gitignored by `vendor/yaap/.gitignore` while preserving `BUILD`) so Soong signs images cleanly without dirtying `vendor/yaap`:
 
 ```bash
