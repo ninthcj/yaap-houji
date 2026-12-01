@@ -1,0 +1,38 @@
+From a36c5e448d9bab1c4da76e644c507f7bbb06c972 Mon Sep 17 00:00:00 2001
+From: ninthcj <327845320+ninthcj@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 03:28:49 -0400
+Subject: [PATCH] sm8650-common: label smmu-proxy wakeup node and grant
+ fingerprint HAL sys_nice
+
+---
+ sepolicy/vendor/genfs_contexts             | 1 +
+ sepolicy/vendor/hal_fingerprint_default.te | 1 +
+ 2 files changed, 2 insertions(+)
+
+diff --git a/sepolicy/vendor/genfs_contexts b/sepolicy/vendor/genfs_contexts
+index 92cfcab..e6cbe85 100644
+--- a/sepolicy/vendor/genfs_contexts
++++ b/sepolicy/vendor/genfs_contexts
+@@ -37,6 +37,7 @@ genfscon sysfs "/devices/platform/soc/c42d000.qcom,spmi/spmi-0/0-00/c42d000.qcom
+ genfscon sysfs "/devices/platform/soc/soc:fingerprint_goodix/wakeup"                              u:object_r:sysfs_wakeup:s0
+ genfscon sysfs "/devices/platform/soc/soc:jingshang_mdm/wakeup"                                   u:object_r:sysfs_wakeup:s0
+ genfscon sysfs "/devices/platform/soc/soc:xiaomi_wifi_gpio/wakeup"                                u:object_r:sysfs_wakeup:s0
++genfscon sysfs "/devices/platform/soc/soc:qti,smmu-proxy/wakeup"                                  u:object_r:sysfs_wakeup:s0
+ genfscon sysfs "/devices/platform/synaptics_tcm.0/wakeup"                                         u:object_r:sysfs_wakeup:s0
+ 
+ # MGLRU & UFS queue iostats
+diff --git a/sepolicy/vendor/hal_fingerprint_default.te b/sepolicy/vendor/hal_fingerprint_default.te
+index 543ccb1..6268829 100644
+--- a/sepolicy/vendor/hal_fingerprint_default.te
++++ b/sepolicy/vendor/hal_fingerprint_default.te
+@@ -2,6 +2,7 @@ type vendor_hal_fingerprint_service_xiaomi, hal_service_type, protected_service,
+ 
+ allow hal_fingerprint_default init:unix_stream_socket connectto;
+ allow hal_fingerprint_default property_socket:sock_file write;
++allow hal_fingerprint_default self:capability sys_nice;
+ allow hal_fingerprint_default self:netlink_socket { bind create read write };
+ allow hal_fingerprint_default sysfs_touch_hostprocess:file { getattr open read write };
+ allow hal_fingerprint_default tee_device:chr_file rw_file_perms;
+-- 
+2.56.1
+

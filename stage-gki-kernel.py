@@ -90,15 +90,15 @@ def main() -> int:
         shutil.rmtree(tmp)
     tmp.mkdir(parents=True)
 
-    shutil.copy2(src_image, tmp / "Image")
-    shutil.copy2(src_symvers, tmp / "vmlinux.symvers")
+    shutil.copy(src_image, tmp / "Image")
+    shutil.copy(src_symvers, tmp / "vmlinux.symvers")
     (tmp / "dtb").mkdir()
-    shutil.copy2(src_dtb, tmp / "dtb" / f"houji-{short_ver}.dtb")
-    shutil.copy2(src_dtbo, tmp / "dtbo.img")
+    shutil.copy(src_dtb, tmp / "dtb" / f"houji-{short_ver}.dtb")
+    shutil.copy(src_dtbo, tmp / "dtbo.img")
 
-    shutil.copytree(src_sdlkm, tmp / "system_dlkm/lib/modules" / krel)
-    shutil.copytree(src_vdlkm, tmp / "vendor_dlkm/lib/modules")
-    shutil.copytree(src_vram, tmp / "vendor_ramdisk/lib/modules")
+    shutil.copytree(src_sdlkm, tmp / "system_dlkm/lib/modules" / krel, copy_function=shutil.copy)
+    shutil.copytree(src_vdlkm, tmp / "vendor_dlkm/lib/modules", copy_function=shutil.copy)
+    shutil.copytree(src_vram, tmp / "vendor_ramdisk/lib/modules", copy_function=shutil.copy)
 
     provenance = {
         "gki_branch": gki_branch,
