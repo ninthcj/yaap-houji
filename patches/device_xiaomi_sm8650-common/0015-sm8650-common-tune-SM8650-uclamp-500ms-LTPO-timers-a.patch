@@ -1,0 +1,66 @@
+From aecd2340234c77db7cca9468830d757f1e4e3065 Mon Sep 17 00:00:00 2001
+From: ninthcj <327845320+ninthcj@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 18:45:27 +0800
+Subject: [PATCH] sm8650-common: tune SM8650 uclamp, 500ms LTPO timers, and
+ USAP pool
+
+---
+ configs/properties/odm.prop    | 2 +-
+ configs/properties/system.prop | 1 +
+ configs/properties/vendor.prop | 2 +-
+ rootdir/etc/init.xiaomi.rc     | 3 +++
+ 4 files changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/configs/properties/odm.prop b/configs/properties/odm.prop
+index 8f39322..678e061 100644
+--- a/configs/properties/odm.prop
++++ b/configs/properties/odm.prop
+@@ -51,7 +51,7 @@ ro.vendor.bcbc.enable=true
+ ro.vendor.all_modes.colorpick_adjust=true
+ persist.vendor.dc_backlight.threshold=0
+ persist.vendor.dc_backlight.enable=false
+-debug.sf.set_idle_timer_ms=110
++debug.sf.set_idle_timer_ms=500
+ 
+ # Fingerprint
+ persist.vendor.sys.fp.expolevel=0x88
+diff --git a/configs/properties/system.prop b/configs/properties/system.prop
+index 24754c9..bc427e4 100644
+--- a/configs/properties/system.prop
++++ b/configs/properties/system.prop
+@@ -37,4 +37,5 @@ ro.hardware.wlan.vendor=qcom
+ 
+ # Zygote & MGLRU
+ persist.device_config.runtime_native.usap_pool_enabled=true
++dalvik.vm.usap_pool_enabled=true
+ persist.device_config.mglru_native.lru_gen_config=all
+diff --git a/configs/properties/vendor.prop b/configs/properties/vendor.prop
+index 078778f..9003019 100644
+--- a/configs/properties/vendor.prop
++++ b/configs/properties/vendor.prop
+@@ -317,7 +317,7 @@ ro.surface_flinger.has_wide_color_display=true
+ ro.surface_flinger.max_frame_buffer_acquired_buffers=3
+ ro.surface_flinger.max_virtual_display_dimension=4096
+ ro.surface_flinger.protected_contents=true
+-ro.surface_flinger.set_touch_timer_ms=200
++ro.surface_flinger.set_touch_timer_ms=500
+ ro.surface_flinger.supports_background_blur=1
+ ro.surface_flinger.use_color_management=true
+ ro.surface_flinger.use_content_detection_for_refresh_rate=true
+diff --git a/rootdir/etc/init.xiaomi.rc b/rootdir/etc/init.xiaomi.rc
+index a4833c6..8fedd93 100644
+--- a/rootdir/etc/init.xiaomi.rc
++++ b/rootdir/etc/init.xiaomi.rc
+@@ -89,6 +89,9 @@ on property:vendor.post_boot.parsed=1
+     write /proc/sys/net/ipv4/tcp_fastopen 3
+     write /proc/sys/vm/page-cluster 0
+     write /sys/kernel/mm/lru_gen/min_ttl_ms 1000
++    write /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 1
++    write /dev/cpuctl/background/cpu.uclamp.max 40
++    write /dev/cpuctl/system-background/cpu.uclamp.max 50
+     start vendor.xiaomi-io-tune
+ 
+ service vendor.xiaomi-io-tune /vendor/bin/init.xiaomi.io_tune.sh
+-- 
+2.56.1
+
