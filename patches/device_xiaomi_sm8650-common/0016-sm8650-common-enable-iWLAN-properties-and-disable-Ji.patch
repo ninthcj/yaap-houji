@@ -1,0 +1,241 @@
+From 84e9949ce1b79760935aeba848e1a4f73f4fa378 Mon Sep 17 00:00:00 2001
+From: ninthcj <327845320+ninthcj@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 13:26:49 +0800
+Subject: [PATCH] sm8650-common: enable iWLAN properties and disable Jio HD
+ capable notification
+
+---
+ configs/properties/system.prop                |  1 +
+ configs/properties/vendor.prop                |  1 +
+ .../CarrierConfigXiaomi/res/xml/vendor.xml    | 44 +++++++++----------
+ 3 files changed, 24 insertions(+), 22 deletions(-)
+
+diff --git a/configs/properties/system.prop b/configs/properties/system.prop
+index bc427e4..55de01b 100644
+--- a/configs/properties/system.prop
++++ b/configs/properties/system.prop
+@@ -18,6 +18,7 @@ ro.nfc.port=I2C
+ # Radio VoNR Calling
+ persist.radio.is_vonr_enabled_0=true
+ persist.radio.is_vonr_enabled_1=true
++persist.data.df.iwlan_mux=9
+ 
+ # Sensors
+ persist.vendor.sensors.enable.mag_filter=true
+diff --git a/configs/properties/vendor.prop b/configs/properties/vendor.prop
+index 9003019..4cc30cf 100644
+--- a/configs/properties/vendor.prop
++++ b/configs/properties/vendor.prop
+@@ -408,6 +408,7 @@ persist.dbg.volte_avail_ovr=1
+ persist.dbg.vt_avail_ovr=1
+ persist.dbg.wfc_avail_ovr=1
+ persist.radio.multisim.config=dsds
++persist.vendor.data.iwlan.enable=true
+ persist.vendor.radio.apm_sim_not_pwdn=1
+ persist.vendor.radio.custom_ecc=1
+ persist.vendor.radio.dynamic_sar=1
+diff --git a/overlay/CarrierConfigXiaomi/res/xml/vendor.xml b/overlay/CarrierConfigXiaomi/res/xml/vendor.xml
+index 9c67282..baccb27 100644
+--- a/overlay/CarrierConfigXiaomi/res/xml/vendor.xml
++++ b/overlay/CarrierConfigXiaomi/res/xml/vendor.xml
+@@ -607,7 +607,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="854">
+@@ -637,7 +637,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="855">
+@@ -667,7 +667,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="856">
+@@ -697,7 +697,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="857">
+@@ -727,7 +727,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="858">
+@@ -757,7 +757,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="859">
+@@ -787,7 +787,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="860">
+@@ -817,7 +817,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="861">
+@@ -847,7 +847,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="862">
+@@ -877,7 +877,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="863">
+@@ -907,7 +907,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="864">
+@@ -937,7 +937,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="865">
+@@ -967,7 +967,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="866">
+@@ -997,7 +997,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="867">
+@@ -1027,7 +1027,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="868">
+@@ -1057,7 +1057,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="869">
+@@ -1087,7 +1087,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="870">
+@@ -1117,7 +1117,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="871">
+@@ -1147,7 +1147,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="872">
+@@ -1177,7 +1177,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="873">
+@@ -1207,7 +1207,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="405" mnc="874">
+@@ -1237,7 +1237,7 @@
+         <boolean name="show_video_quality_ui" value="true" />
+         <boolean name="vowifi_call_quality" value="true" />
+         <boolean name="config_retry_sms_over_ims" value="true" />
+-        <boolean name="config_update_service_status" value="true" />
++        <boolean name="config_update_service_status" value="false" />
+         <boolean name="carrier_supports_multianchor_conference" value="true" />
+     </carrier_config>
+     <carrier_config mcc="440" mnc="10">
+-- 
+2.56.1
+
